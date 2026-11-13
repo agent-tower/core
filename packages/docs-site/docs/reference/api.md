@@ -381,6 +381,8 @@ Agent Tower 关闭时停止托管服务；启动时将遗留的期望运行记�
 
 AI 冲突处理的 owner 请求使用 `systemAction: resolve_conflicts` 和 Git 冲突响应/只读 `git-status` 返回的 `resolutionContextToken`。服务端验证当前调用身份、真实操作目标和用户选定 Session（须属于源或目标 workspace），重建并冻结完整指令；客户端 message/附件不会成为系统指令，也不会外发翻译。相同已受理 UUID 先返回原操作，签名过期或进程重启不改变冻结正文；不同目的/意图复用 UUID 返回409。
 
+冲突请求的内部受理总预算为120秒，准备与最终 Git 现场核验各最多30秒，排队各最多10秒。数据库连接等待最多5秒、冲突专用事务最多45秒；各阶段仍受总预算约束，可在总时限前返回408 `CONFLICT_ADMISSION_TIMEOUT`。超时后保留原 Session、请求正文和 `clientSubmissionId` 核对结果；进程清理尚未确认时仍须等待清理，120秒不代表完整 HTTP 响应与清理的硬上限。
+
 未受理的签名会随进程密钥或有效期失效，返回409 `CONFLICT_CONTEXT_INVALID`、`accepted: false`。保留原提交 UUID/输入；对带持久恢复证明且仍未改变的 merge/rebase 现场，使用 `POST /api/workspaces/:sourceWorkspaceId/conflict-context`，body 为 `{ "resolutionContextToken": "原 token" }`，返回 `{ "resolutionContextToken": "新 token" }`。该 owner 接口按证明定位真实 worktree/项目目录，核验原身份、源/目标实体及目录、HEAD、Git 操作元数据和未合并 index，保留原源/目标 Session 范围，不写 Git、不重做操作、不创建投递。普通 `git-status` 仅返回所查目录状态，不能用于推断跨目录接收权限。旧版 token 无持久证明、服务端恢复密钥丢失或现场/实体变化时仍返回409，不能恢复未经核实的历史授权。若已 abort 且无可验证资料，须用户检查目标/策略后明确重新执行原 Git 操作；刷新、核验和重试发送不会执行 Git，再次操作成功则无需发送冲突指令。旧的无签名系统请求仅能从仍存在的真实现场只读重建。
 
 | Method | Path | 说明 |

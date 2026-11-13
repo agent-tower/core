@@ -1,7 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ConflictAdmission, ConflictAdmissionGate } from '../conflict-admission.js';
+import { CONFLICT_ADMISSION_TIMEOUTS, ConflictAdmission, ConflictAdmissionGate } from '../conflict-admission.js';
 
 afterEach(() => vi.useRealTimers());
+
+it('allows work beyond the old total limit while retaining the overall deadline', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const request = new ConflictAdmission();
+  let phase;
+  try {
+    await vi.advanceTimersByTimeAsync(35_001);
+    expect(() => request.budget.check()).not.toThrow();
+    phase = request.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.total, 'prepare');
+    await vi.advanceTimersByTimeAsync(CONFLICT_ADMISSION_TIMEOUTS.total - 35_001);
+    expect(request.signal.aborted).toBe(true);
+    expect(() => phase!.check()).toThrowError(expect.objectContaining({ code: 'CONFLICT_ADMISSION_TIMEOUT' }));
+  } finally { phase?.dispose(); request.finish(); }
+});
 
 it('inherits the enclosing deadline even when entering a new phase', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });

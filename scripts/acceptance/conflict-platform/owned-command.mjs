@@ -5,7 +5,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 // boundary, not a background service. No worker may escape it (setsid/breakaway).
 export async function runOwned(command, args, { cwd, env = process.env, timeout = 120_000,
   maxOutput = 1024 * 1024, input = '', grace = 250, cleanup = 3000 } = {}) {
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 180_000) throw new Error('INVALID_TIMEOUT');
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 300_000) throw new Error('INVALID_TIMEOUT');
   if (process.platform === 'win32') throw new Error('POSIX_PRODUCTION_PATH_ONLY');
   return runPosix(command, args, { cwd, env, timeout, maxOutput, input, grace, cleanup });
 }

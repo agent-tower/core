@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
+import { CONFLICT_ADMISSION_TIMEOUTS } from '../../../packages/server/src/services/conflict-admission.js';
 
 const state = vi.hoisted(() => ({ manager: undefined as any, settings: undefined as any,
   translation: undefined as any, delivery: undefined as any, spawn: vi.fn() }));
@@ -88,7 +89,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
       }
       if (o && params.model === 'MessageDelivery' && params.action === 'create') {
         o.creates++;
-        if (scenario === 'tx-timeout') await pause(4200); // In-flight DB call, after the production front door.
+        if (scenario === 'tx-timeout') await pause(CONFLICT_ADMISSION_TIMEOUTS.transaction + 200); // In-flight DB call, after the production front door.
       }
       let result: any;
       try { result = await next(params); } catch (error) { if (o) o.codes.push((error as any).code); throw error; }
@@ -127,12 +128,15 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
       const o = context.getStore();
       if (o) {
         o.git++; expect(options?.signal).toBeInstanceOf(AbortSignal); expect(options!.timeout).toBeGreaterThan(0);
-        expect(options!.timeout).toBeLessThanOrEqual(o.resolve === 1 ? 6000 : 2500); o.deadlines.push(options!.timeout!);
+        expect(options!.timeout).toBeLessThanOrEqual(o.resolve === 1 ? CONFLICT_ADMISSION_TIMEOUTS.prepare : CONFLICT_ADMISSION_TIMEOUTS.final); o.deadlines.push(options!.timeout!);
         if (args[0] === 'rev-parse' && args[1] === '--absolute-git-dir') {
           const n = ++o.scene;
           if (scenario === 'cold' && n === 1) await pause(600);
+          // Exceed the previous PREPARE / FINAL limits and the old 4s transaction timeout.
           if (scenario === 'prepare-slow' && n === 1) await pause(6100);
-          if (scenario === 'final-slow' && n === 3) await pause(2600);
+          if (scenario === 'final-slow' && n === 3) await pause(6100);
+          if (scenario === 'prepare-timeout' && n === 1) await pause(CONFLICT_ADMISSION_TIMEOUTS.prepare + 100);
+          if (scenario === 'final-timeout' && n === 3) await pause(CONFLICT_ADMISSION_TIMEOUTS.final + 100);
         }
       }
       return realGit(cwd, args, options); // Original Git always runs, including with an aborted production signal.
@@ -159,7 +163,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
     app.addHook('onRequest', async (request: any) => { if (request.headers['x-test-agent']) request.agentTowerAuthKind = 'agent'; });
     await app.register((await import('../../../packages/server/src/routes/workspaces.js')).workspaceRoutes, { prefix: '/api' });
     await app.register((await import('../../../packages/server/src/routes/sessions.js')).sessionRoutes, { prefix: '/api' });
-    const cases = ['success', 'cold', 'prepare-slow', 'final-slow', 'key-change', 'scene-change', 'expiry-24h', 'expiry-7d', 'expiry-create', 'queue-timeout', 'shutdown-queued', 'shutdown-prepare', 'ticket-pressure', 'tx-timeout', 'no-retry', 'concurrent-scene', 'concurrent-24h', 'concurrent-key', 'concurrent-pending', 'concurrent-unknown', 'concurrent-lost-commit', 'concurrent-stale-read', 'concurrent-reading-commit', 'concurrent-stale-read-failure', 'concurrent-stale-different-intent', 'concurrent-stale-purpose', 'concurrent-stale-unknown', 'concurrent-different-intent', 'concurrent-stale-refused', 'concurrent-stale-churn'];
+    const cases = ['success', 'cold', 'prepare-slow', 'final-slow', 'prepare-timeout', 'final-timeout', 'key-change', 'scene-change', 'expiry-24h', 'expiry-7d', 'expiry-create', 'queue-timeout', 'shutdown-queued', 'shutdown-prepare', 'ticket-pressure', 'tx-timeout', 'no-retry', 'concurrent-scene', 'concurrent-24h', 'concurrent-key', 'concurrent-pending', 'concurrent-unknown', 'concurrent-lost-commit', 'concurrent-stale-read', 'concurrent-reading-commit', 'concurrent-stale-read-failure', 'concurrent-stale-different-intent', 'concurrent-stale-purpose', 'concurrent-stale-unknown', 'concurrent-different-intent', 'concurrent-stale-refused', 'concurrent-stale-churn'];
     const selected = process.env.TOWER_ADMISSION_CASE ?? 'all';
     const recoveryCases = cases.slice(-9);
     if (!['all', 'uuid', 'recovery'].includes(selected) && !cases.includes(selected)) throw new Error('UNKNOWN_CASE');
@@ -306,7 +310,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
             finalTickets: state.delivery.finalTicket.active, finalWaiters: state.delivery.finalTicket.queue.length };
           expect(Object.values(resources)).toEqual([0, 0, 0, 0, 0, 0]);
           expect([a.scene, a.key, a.git, a.resolve, a.creates, a.tx]).toEqual(['concurrent-stale-refused', 'concurrent-stale-churn'].includes(scenario) ? [0, 0, 0, 1, 0, 0] : [4, 4, 24, 2, 1, 1]);
-          for (const options of a.options as any[]) { expect(options.maxWait).toBeLessThanOrEqual(1000); expect(options.timeout).toBeLessThanOrEqual(4000); }
+          for (const options of a.options as any[]) { expect(options.maxWait).toBeLessThanOrEqual(CONFLICT_ADMISSION_TIMEOUTS.connectionWait); expect(options.timeout).toBeLessThanOrEqual(CONFLICT_ADMISSION_TIMEOUTS.transaction); }
           results.push({ ...report.lastObservation, resources, recoveryOrdering: report.recoveryOrdering, operationId, rows, submittedReceipts: receipts, writes: writes - writesBefore,
             safeRefusal: { http: refused.statusCode, accepted: refused.json().accepted }, a, b });
         } finally {
@@ -327,7 +331,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
       stage = `${scenario}:request`; const start = performance.now();
       const pending = context.run(o, async () => await post(activeFixture.sessionId, body));
       let ordinary: Promise<any> | undefined; let shutdown: Promise<void> | undefined;
-      if (['cold', 'prepare-slow'].includes(scenario)) {
+      if (['cold', 'prepare-slow', 'prepare-timeout'].includes(scenario)) {
         await pause(50); const ordinaryStart = performance.now();
         ordinary = Promise.resolve(post(activeFixture.otherId, { clientSubmissionId: randomUUID(), message: 'ordinary fixture input' })).then(response => {
           o.ordinaryMs = Math.round(performance.now() - ordinaryStart); expect(response.statusCode).toBe(202); return response;
@@ -340,14 +344,14 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
         else if (scenario === 'ticket-pressure') {
           const others = Array.from({ length: 12 }, () => Promise.resolve(post(activeFixture.sessionId, { ...body, clientSubmissionId: randomUUID() })));
           await until(() => state.delivery.finalTicket.queue.length === 1);
-          await pause(2100); // Expire the later request's own ticket deadline as well.
+          await pause(CONFLICT_ADMISSION_TIMEOUTS.queue + 100); // Expire the later request's own ticket deadline as well.
           expect(state.delivery.finalTicket.active).toBe(1); // Expired queued closure still owns its ticket.
           expect(state.delivery.preparationSlots.active).toBeLessThanOrEqual(2);
           release!(); release = undefined;
           pressure = (await Promise.all(others)).map(response => response.statusCode);
           report.pressureObservations = pressure;
           expect(pressure.every((status: number) => [408, 429].includes(status))).toBe(true);
-        } else await pause(2100);
+        } else await pause(CONFLICT_ADMISSION_TIMEOUTS.queue + 100);
         release?.(); release = undefined;
       }
       if (scenario === 'shutdown-prepare') {
@@ -357,7 +361,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
       o.clockOffset = 0;
       const rows = await db.messageDelivery.findMany({ where: { clientSubmissionId: body.clientSubmissionId } });
       report.lastObservation = { scenario, http: response.statusCode, rows: rows.length, ...o };
-      const success = ['success', 'cold'].includes(scenario);
+      const success = ['success', 'cold', 'prepare-slow', 'final-slow'].includes(scenario);
       expect(rows.length).toBe(success ? 1 : 0);
       expect(response.statusCode).toBe(success ? 202 : scenario.startsWith('shutdown') ? 409 : ['key-change', 'scene-change', 'expiry-24h', 'expiry-7d', 'expiry-create'].includes(scenario) ? 409 : scenario === 'no-retry' ? 500 : 408);
       if (success) {
@@ -373,7 +377,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
       } else if (scenario !== 'tx-timeout') expect(o.creates).toBe(0);
       if (scenario === 'no-retry') expect(o.tx).toBe(1);
       if (scenario === 'tx-timeout') expect(o.codes).toContain('P2028');
-      for (const options of o.options as any[]) { expect(options.maxWait).toBeLessThanOrEqual(1000); expect(options.timeout).toBeLessThanOrEqual(4000); }
+      for (const options of o.options as any[]) { expect(options.maxWait).toBeLessThanOrEqual(CONFLICT_ADMISSION_TIMEOUTS.connectionWait); expect(options.timeout).toBeLessThanOrEqual(CONFLICT_ADMISSION_TIMEOUTS.transaction); }
       const receipts = await db.deliveryReceipt.count({ where: { deliveryId: { in: rows.map((row: any) => row.id) }, phase: 'SUBMITTED' } });
       expect(receipts).toBe(success ? 1 : 0); expect(await db.translationSource.count()).toBe(0); expect(await db.translationAttempt.count()).toBe(0);
       results.push({ scenario, responseMs, http: response.statusCode, ms: Math.round(performance.now() - start), rows: rows.length, submittedReceipts: receipts,
@@ -391,7 +395,7 @@ it('exercises production admission through real Routes, Git, Prisma and delivery
     await app?.close(); await db?.$disconnect(); vi.restoreAllMocks();
     fs.writeFileSync(path.join(fixture, 'admission-report.json'), JSON.stringify(report, null, 2));
   }
-}, 150_000);
+}, 210_000);
 
 async function seed(db: any, manager: any, app: any, suffix: string) {
   const repo = path.join(fixture, `repo-${suffix}`); const sourcePath = path.join(fixture, `source-${suffix}`);

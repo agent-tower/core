@@ -75,4 +75,4 @@ node scripts/translation-comparison-browser-test.mjs http://127.0.0.1:53461 http
 
 脚本只连接本地端口，使用可信键盘/鼠标/390px触摸，检查打开、移出、Escape、焦点归还与滚动，不启动后端或 Provider。结束停止两个 workspace services、核验退出后删除 profile。它不替代任务/房间真实布局、滚动锚点、附件和完整收发流程的独立浏览器验收。
 
-生产源码变化按 shared → server → web 顺序运行对应构建。当前不承诺多进程 MessageDelivery worker 共享同库安全；Windows 冲突原生观察器未落地，完整35秒受理/清理预算未认证。冲突资料恢复仍受 owner、原接收范围、现场代际与固定期限约束，不能承诺所有历史冲突均可恢复。
+生产源码变化按 shared → server → web 顺序运行对应构建。当前不承诺多进程 MessageDelivery worker 共享同库安全；Windows 冲突原生观察器未落地，完整受理/清理总时限未认证。冲突内部阶段预算统一位于 `conflict-admission.ts` 的 `CONFLICT_ADMISSION_TIMEOUTS`；取消后仍等待真实命令与事务结算，不能把内部总预算当成 HTTP 响应硬上限。冲突资料恢复仍受 owner、原接收范围、现场代际与固定期限约束，不能承诺所有历史冲突均可恢复。

@@ -1,12 +1,25 @@
 import { ServiceError } from '../errors.js';
 
+/** Milliseconds. Leave room for both Git validation passes and the final database write. */
+export const CONFLICT_ADMISSION_TIMEOUTS = {
+  total: 120_000,
+  precheck: 5_000,
+  queue: 10_000,
+  prepare: 30_000,
+  final: 30_000,
+  create: 5_000,
+  transaction: 45_000,
+  connectionWait: 5_000,
+  connectionAndTransaction: 50_000,
+} as const;
+
 const timeout = (admissionPhase = 'total') => Object.assign(new ServiceError('Conflict admission timed out; check the original submission before retrying', 'CONFLICT_ADMISSION_TIMEOUT', 408), { admissionPhase });
 
 /** Internal lifetime only. HTTP disconnects do not revoke an admission. */
 export class ConflictAdmission {
   private readonly controller = new AbortController();
-  private readonly end = performance.now() + 35_000;
-  private readonly timer = setTimeout(() => this.cancel(timeout()), 35_000);
+  private readonly end = performance.now() + CONFLICT_ADMISSION_TIMEOUTS.total;
+  private readonly timer = setTimeout(() => this.cancel(timeout()), CONFLICT_ADMISSION_TIMEOUTS.total);
   private complete!: () => void;
   readonly settled = new Promise<void>(resolve => { this.complete = resolve; });
   readonly budget = new ConflictAdmissionBudget(this, this.end);

@@ -58,7 +58,7 @@ if (mode === 'full' || process.platform === 'win32') {
       for (const key of ['kind', 'translation', 'iterations']) if (options[key]) throw new Error('ROUTE_OPTION_REQUIRED');
       const result = await worker('production-worker.test.ts', scratch, {
         TOWER_ADMISSION_FIXTURE: path.join(scratch, 'production'), TOWER_ADMISSION_CASE: options.case ?? 'all',
-      }, 'production/admission-report.json', 170_000);
+      }, 'production/admission-report.json', 230_000);
       results.push(result);
       if (result.processTree.code !== 0 || result.status !== 'PASS_PRODUCTION_PATH') process.exitCode = 1;
     } else {
@@ -93,7 +93,7 @@ if (mode === 'full' || process.platform === 'win32') {
   } finally {
     if (cleanupConfirmed) fs.rmSync(scratch, { recursive: true, force: true });
     const report = { suite, status: results.length && !process.exitCode && cleanupConfirmed ? 'PASS' : 'FAIL',
-      qualification: 'LOCAL_PRODUCTION_PATH_ONLY_NOT_WINDOWS_OR_35S_BUDGET_PASS',
+      qualification: 'LOCAL_PRODUCTION_PATH_ONLY_NOT_WINDOWS_OR_END_TO_END_BUDGET_PASS',
       platform: process.platform, node: process.version, cleanupConfirmed, fixtureRetained: !cleanupConfirmed, provenance, results };
     fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify({ suite, status: report.status, qualification: report.qualification, cleanupConfirmed }));

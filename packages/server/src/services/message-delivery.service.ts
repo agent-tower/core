@@ -16,7 +16,7 @@ import { taskInputHash, buildTaskUserText } from './team-task-input.js';
 import type { CreateTeamRunInput, TeamRunService } from './team-run.service.js';
 import type { TeamTaskInputService } from './team-task-input.service.js';
 import { readTeamDeliveryIntent, verifyPublishedTeamDelivery } from './team-room-delivery.js';
-import { ConflictAdmission, ConflictAdmissionGate, type ConflictAdmissionBudget } from './conflict-admission.js';
+import { CONFLICT_ADMISSION_TIMEOUTS, ConflictAdmission, ConflictAdmissionGate, type ConflictAdmissionBudget } from './conflict-admission.js';
 import { assertConflictAdmissionFreshness, conflictIntentIdentity, recoverConflictResolutionContext, resolveConflictInstructions } from './conflict-resolution-context.js';
 
 const SESSION_DELIVERY_ORIGINS: string[] = [...SESSION_MESSAGE_DELIVERY_ORIGINS];
@@ -238,17 +238,17 @@ export class MessageDeliveryService {
     return { operationId: id, state: delivery.state, destination: delivery.destination, destinationId: delivery.destination.teamRunId, delivery } as MessageDeliverySubmission;
   }
   private transaction<T>(fn: (tx: Tx, budget?: ConflictAdmissionBudget) => Promise<T>, admission?: ConflictAdmission): Promise<T> {
-    const queued = admission?.budget.phase(2_000, 'tail');
-    // SQLite read/modify/write claims are short and serialized; runtime/HTTP waits never hold this queue.
+    const queued = admission?.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.queue, 'tail');
+    // SQLite read/modify/write claims are serialized; runtime/HTTP waits never hold this queue.
     const run = this.mutationTail.then(async () => {
       queued?.check(); queued?.dispose();
       for (let attempt = 0; ; attempt++) {
-        const finalBlock = admission?.budget.phase(5_000, 'connection-and-transaction');
+        const finalBlock = admission?.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.connectionAndTransaction, 'connection-and-transaction');
         try {
           return await this.db.$transaction(async tx => {
-            const budget = finalBlock?.phase(4_000, 'transaction');
+            const budget = finalBlock?.phase(CONFLICT_ADMISSION_TIMEOUTS.transaction, 'transaction');
             try { budget?.check(); return await fn(tx, budget); } finally { budget?.dispose(); }
-          }, finalBlock ? { maxWait: Math.min(1_000, finalBlock.remainingMs()), timeout: Math.min(4_000, finalBlock.remainingMs()) } : undefined);
+          }, finalBlock ? { maxWait: Math.min(CONFLICT_ADMISSION_TIMEOUTS.connectionWait, finalBlock.remainingMs()), timeout: Math.min(CONFLICT_ADMISSION_TIMEOUTS.transaction, finalBlock.remainingMs()) } : undefined);
         }
         catch (error) { if (admission || attempt >= 2 || !['P2002', 'P2034'].includes((error as { code?: string }).code ?? '')) throw error; }
         finally { finalBlock?.dispose(); }
@@ -341,7 +341,7 @@ export class MessageDeliveryService {
       return existing;
     };
     try {
-      const precheck = admission.budget.phase(1_000, 'precheck');
+      const precheck = admission.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.precheck, 'precheck');
       let existing: Row | null;
       try {
         await this.assertSession(input.sessionId);
@@ -350,20 +350,20 @@ export class MessageDeliveryService {
         if (existing) { this.wake(); return await this.result(existing.id); }
         await this.settings.getPublic(); precheck.check();
       } finally { precheck.dispose(); }
-      const slotWait = admission.budget.phase(2_000, 'slot');
+      const slotWait = admission.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.queue, 'slot');
       try { releasePreparation = await this.preparationSlots.acquire(slotWait); } finally { slotWait.dispose(); }
-      const prepare = admission.budget.phase(6_000, 'prepare');
+      const prepare = admission.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.prepare, 'prepare');
       let token: string; let text: string;
       try {
         token = input.resolutionContextToken ?? await recoverConflictResolutionContext(this.db, input.sessionId, actor, prepare);
         text = await resolveConflictInstructions(this.db, token, input.sessionId, actor, prepare);
         prepare.check();
       } finally { prepare.dispose(); }
-      const ticketWait = admission.budget.phase(2_000, 'ticket');
+      const ticketWait = admission.budget.phase(CONFLICT_ADMISSION_TIMEOUTS.queue, 'ticket');
       try { releaseFinal = await this.finalTicket.acquire(ticketWait); } finally { ticketWait.dispose(); }
       // The single ticket remains owned until the original queued closure has actually settled.
       const row = await this.transaction(async (tx, budget) => {
-        const precheck = budget!.phase(500, 'transaction-precheck');
+        const precheck = budget!.phase(CONFLICT_ADMISSION_TIMEOUTS.precheck, 'transaction-precheck');
         let create: ConflictAdmissionBudget | undefined;
         try {
           const session = await this.assertSession(input.sessionId, tx);
@@ -378,10 +378,10 @@ export class MessageDeliveryService {
             text, attachmentIds: [], intent: { providerId: input.providerId, retryTask: input.initial ? intent.retryTask : false, systemAction: 'resolve_conflicts' },
             beforeCreate: async () => {
               precheck.check(); precheck.dispose();
-              const final = budget!.phase(2_500, 'final');
+              const final = budget!.phase(CONFLICT_ADMISSION_TIMEOUTS.final, 'final');
               try { await resolveConflictInstructions(tx, token, session.id, actor, final); final.check(); }
               finally { final.dispose(); }
-              create = budget!.phase(500, 'create');
+              create = budget!.phase(CONFLICT_ADMISSION_TIMEOUTS.create, 'create');
             }, createGuard: () => { guard(); writeAttempted = true; } });
           guard();
           if (input.initial) await tx.session.update({ where: { id: session.id }, data: { initialDeliveryId: row.id } });
