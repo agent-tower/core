@@ -66,6 +66,7 @@ import {
   type OpenVisualizationHandler,
 } from '@/lib/streamdown-components'
 import { prepareMessageMarkdown } from '@/lib/message-intent'
+import { messageLinkPlugins } from '@/lib/message-markdown-links'
 import { useStreamdownMermaidPlugins } from '@/lib/streamdown-mermaid'
 import 'streamdown/styles.css'
 
@@ -229,6 +230,7 @@ function RoomMessageMarkdown({
     [content, downloadSessionId, onOpenVisualization],
   )
   const mermaidPlugins = useStreamdownMermaidPlugins(markdown)
+  const rehypePlugins = useMemo(() => messageLinkPlugins(workingDir), [workingDir])
   const components = useMemo(
     () => createMessageStreamdownComponents({ workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId }),
     [downloadSessionId, onOpenPreviewUrl, onOpenVisualization, onOpenWorkspaceFile, workingDir],
@@ -250,6 +252,8 @@ function RoomMessageMarkdown({
       )}
     >
       <Streamdown
+        key={workingDir}
+        rehypePlugins={rehypePlugins}
         components={components}
         plugins={mermaidPlugins}
         controls={mermaidPlugins ? streamdownMermaidControls : undefined}

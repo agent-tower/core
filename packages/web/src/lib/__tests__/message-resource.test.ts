@@ -75,6 +75,14 @@ describe('resolveMessageResource', () => {
     })
   })
 
+  it('reads URL-encoded workspace paths on Windows and rejects traversal after decoding', () => {
+    expect(resolveMessageResource('/C%3A/My%20Project/docs/report%20%231.md#L7C2', 'C:\\My Project'))
+      .toEqual({ type: 'workspace-file', path: 'docs/report #1.md', line: 7, column: 2 })
+    for (const href of ['docs/%2e%2e/file.md', '//example.com/file.md', 'file:///tmp/report.md', '?page=2']) {
+      expect(resolveMessageResource(href, workingDir).type).not.toBe('workspace-file')
+    }
+  })
+
   it('builds workspace image URLs using the guarded files endpoint', () => {
     const url = workspaceImageUrl(workingDir, 'screenshots/result image.png')
     expect(url).toContain('/files/image?')

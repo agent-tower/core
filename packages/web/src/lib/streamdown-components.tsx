@@ -91,7 +91,7 @@ const MarkdownLink = ({
     )
   }
 
-  if (onOpenPreviewUrl && isServerReachablePreviewUrl(href)) {
+  if (resource.type === 'external' && onOpenPreviewUrl && isServerReachablePreviewUrl(href)) {
     const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
       onClick?.(event)
       if (event.defaultPrevented) return

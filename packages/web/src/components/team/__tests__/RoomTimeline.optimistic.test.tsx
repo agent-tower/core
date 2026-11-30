@@ -781,10 +781,11 @@ describe('RoomTimeline optimistic sending', () => {
     expect(container.textContent).not.toContain('Expand full message');
   });
 
-  it('opens loopback links in the workspace that produced the room message', async () => {
+  it('opens room file links in the editor and sends loopback links to the source workspace preview', async () => {
     const onOpenPreviewUrl = vi.fn();
+    const onOpenWorkspaceFile = vi.fn();
     const message = {
-      ...createRoomMessage('[Open preview](http://127.0.0.1:4173/dashboard)'),
+      ...createRoomMessage('[Open file](docs/report.md:8) and [Open preview](http://127.0.0.1:4173/dashboard)'),
       senderType: 'agent',
       senderId: 'member-1',
       senderInvocationId: 'invocation-1',
@@ -798,12 +799,20 @@ describe('RoomTimeline optimistic sending', () => {
             teamRun={sourcedTeamRun}
             messages={[message]}
             onSendMessage={vi.fn()}
+            workingDir="/tmp/member"
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
             onOpenPreviewUrl={onOpenPreviewUrl}
           />
         </I18nProvider>,
       );
     });
     await flush();
+
+    const file = [...container.querySelectorAll('a')].find(link => link.textContent === 'Open file');
+    expect(file).toBeDefined();
+    await act(async () => file?.click());
+    expect(onOpenWorkspaceFile).toHaveBeenCalledWith('docs/report.md', 8, undefined);
+    expect(onOpenPreviewUrl).not.toHaveBeenCalled();
 
     const anchor = container.querySelector('a[href="http://127.0.0.1:4173/dashboard"]');
     expect(anchor).not.toBeNull();

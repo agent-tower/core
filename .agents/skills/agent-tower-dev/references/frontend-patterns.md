@@ -50,7 +50,7 @@ App 管理单例 `lib/socket/manager.ts` 的连接生命周期；hook 可调用 
 - `hooks/use-workspace-services.ts` 与 `components/workspace/WorkspaceBackgroundServices.tsx` 查询后台服务和日志；日志游标由 `runtimeInstanceId`、`afterSeq`/`nextSeq` 组成，runtime 换代或 `reset` 时替换缓存，按 seq 去重并保留 bounded buffer/truncated 提示。不能把同名服务不同运行世代的日志拼接。
 - `usePreviewStatus` 查询 target readiness；`usePreviewSession` 为挂载面板申请独立 gateway URL、续租、卸载释放，并处理开启后才卸载的竞态和租约失效。HTTP 页面使用 Agent Tower 主机上的 gateway，HTTPS/tunnel 页面使用后端创建的独立 Quick Tunnel，不能回退到客户端 loopback。
 - Preview iframe 跨 origin，工具栏通过受控 `postMessage` bridge 同步地址和历史；页面本身不能依赖 bridge。显示真实 target URL，同 endpoint 导航只换 gateway path，跨端口/协议时保存新 target 并等待新 session；新窗口使用带最新 bootstrap token 的 session URL。
-- `lib/message-intent.ts`、`lib/message-resource.ts`、`lib/preview-navigation.ts` 统一消息资源语义。日志和 RoomTimeline 中的 loopback 链接导航到对应 workspace Preview；移动端切到 Workspace/Preview，普通外链保留原行为。
+- 日志和 RoomTimeline 共用 `lib/message-markdown-links.ts`，在 Streamdown 校验 URL 前按工作目录补全文件链接。`lib/message-resource.ts` 解析编辑器相对路径及行列，`lib/preview-navigation.ts` 识别需要在服务端预览的网页地址。下载及可视化指令走 `lib/message-intent.ts`。验证链接点击时使用真实 Markdown 渲染器。
 - 来源身份由 Session Log 的当前 Session，或 RoomMessage 的 `senderInvocationId -> invocation.workspaceId/sessionId` 决定；不要从显示文本猜权限、派活或资源路径。loopback 导航缺失来源时才回退当前 workspace。
 - `codex-inline-vis` 打开 `/api/sessions/:id/visualizations/:file`，与 web target 复用 `PreviewPanel`，但不创建 loopback gateway，并禁用地址编辑/历史导航。`agent-download` 生成 `/api/sessions/:id/artifacts/download?path=...`，不能直接打开 workspace 文件路径。
 

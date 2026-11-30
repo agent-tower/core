@@ -87,6 +87,8 @@ describe('preview navigation', () => {
 
   it('recognizes addresses that only the Agent Tower server can reach', () => {
     expect(isServerReachablePreviewUrl('localhost:5173')).toBe(true)
+    expect(isServerReachablePreviewUrl('devbox.local:5173')).toBe(true)
+    expect(isServerReachablePreviewUrl('api:4000/health')).toBe(true)
     expect(isServerReachablePreviewUrl('http://0.0.0.0:3000')).toBe(true)
     expect(isServerReachablePreviewUrl('http://192.168.1.20:8080')).toBe(true)
     expect(isServerReachablePreviewUrl('http://10.0.0.5')).toBe(true)
@@ -95,5 +97,11 @@ describe('preview navigation', () => {
     expect(isServerReachablePreviewUrl('https://example.com')).toBe(false)
     expect(isServerReachablePreviewUrl('https://8.8.8.8')).toBe(false)
     expect(isServerReachablePreviewUrl('mailto:someone@example.com')).toBe(false)
+  })
+
+  it('leaves file paths and app routes out of web preview', () => {
+    for (const href of ['/home/user/repo/file.md', 'src/app.ts:17', './docs/report', 'README', '/api/files/read']) {
+      expect(isServerReachablePreviewUrl(href)).toBe(false)
+    }
   })
 })

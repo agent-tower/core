@@ -38,9 +38,18 @@ function splitFileLocation(value: string): { path: string; line?: number; column
 }
 
 function relativeWorkspacePath(url: string, workingDir?: string): string | null {
-  if (!workingDir) return null
-
-  const normalizedUrl = normalizePath(url)
+  if (!workingDir || !url || url.startsWith('?')) return null
+  let path: string
+  try {
+    path = decodeURIComponent(url).replace(/\\/g, '/')
+  } catch {
+    return null
+  }
+  if (/\p{Cc}/u.test(path) || path.startsWith('//') || path.split('/').includes('..')) return null
+  if (/^[a-z][\w+.-]*:/i.test(path) && !WINDOWS_ABSOLUTE_PATH.test(path)) return null
+  // A drive path represented as a browser pathname starts with /C:/.
+  if (WINDOWS_ABSOLUTE_PATH.test(workingDir) && /^\/[a-z]:\//i.test(path)) path = path.slice(1)
+  const normalizedUrl = normalizePath(path)
   const normalizedWorkingDir = normalizePath(workingDir).replace(/\/$/, '')
   if (normalizedUrl === normalizedWorkingDir) return null
   if (normalizedUrl.startsWith(`${normalizedWorkingDir}/`)) {
@@ -48,7 +57,7 @@ function relativeWorkspacePath(url: string, workingDir?: string): string | null 
   }
 
   if (normalizedUrl.startsWith('./')) return normalizedUrl.slice(2)
-  if (!normalizedUrl.startsWith('/') && !WINDOWS_ABSOLUTE_PATH.test(url) && !normalizedUrl.startsWith('../')) {
+  if (!normalizedUrl.startsWith('/') && !WINDOWS_ABSOLUTE_PATH.test(normalizedUrl)) {
     return normalizedUrl
   }
   return null

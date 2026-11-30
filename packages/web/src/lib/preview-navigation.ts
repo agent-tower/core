@@ -13,6 +13,8 @@ export interface PreviewEntry {
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'])
 const PRIVATE_IPV4_PATTERN = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.)/
 const PRIVATE_SUFFIX_PATTERN = /\.(local|internal|lan|home|home\.arpa|localhost)$/
+const HOST_WITH_PORT = /^(?:localhost|\[[\da-f:]+\]|[\w-]+(?:\.[\w-]+)+):\d+(?:[/?#]|$)/i
+const SERVICE_WITH_PORT_AND_PATH = /^[\w-]+:\d+\//
 
 function withDefaultScheme(value: string): string {
   if (/^\d+$/.test(value)) return `http://127.0.0.1:${value}`
@@ -148,6 +150,9 @@ export function previewLocationToTarget(target: string | null, path: string): st
  * viewer's own browser, which may be on another machine entirely.
  */
 export function isServerReachablePreviewUrl(value: string): boolean {
+  // Chat also contains filesystem paths. Only the preview address bar may
+  // interpret an arbitrary path or bare word as an HTTP host.
+  if (!/^https?:\/\//i.test(value) && !HOST_WITH_PORT.test(value) && !SERVICE_WITH_PORT_AND_PATH.test(value)) return false
   const url = parsePreviewTarget(value)
   if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) return false
   const hostname = url.hostname.toLowerCase()
