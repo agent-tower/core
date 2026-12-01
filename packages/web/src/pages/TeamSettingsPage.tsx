@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { toast } from 'sonner'
-import { Plus, Trash2, ChevronUp, ChevronDown, ArrowLeft } from 'lucide-react'
+import { Plus, Trash2, ChevronUp, ChevronDown, ArrowLeft, Download, Upload } from 'lucide-react'
 import type {
   Attachment,
   MemberPreset,
@@ -12,12 +12,22 @@ import type {
   WorkspacePolicy,
 } from '@agent-tower/shared'
 import { Button } from '@/components/ui/button'
+import { Button as ActionButton } from '@/design-system'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
 import { Select, type SelectOption } from '@/components/ui/select'
 import { AgentLogo } from '@/components/agent'
 import { AVATAR_PRESETS } from '@/components/team/avatar-presets'
 import { MemberAvatar } from '@/components/team/MemberAvatar'
+import {
+  createMemberPresetFile,
+  DEFAULT_MEMBER_PRESET_CAPABILITIES,
+  embedPresetAvatar,
+  getEmbeddedAvatarFile,
+  isSupportedAvatarFile,
+  MAX_AVATAR_UPLOAD_BYTES,
+  parseMemberPresetFile,
+} from '@/components/team/member-preset-file'
 import { useProviders } from '@/hooks/use-providers'
 import { isProviderEnabled } from '@/lib/provider-selection'
 import {
@@ -29,9 +39,11 @@ import {
   useTeamTemplates,
   useUpdateMemberPreset,
   useUpdateTeamTemplate,
+  type CreateMemberPresetInput,
 } from '@/hooks/use-team-run'
 import { useI18n } from '@/lib/i18n'
 import { getApiBaseUrl } from '@/lib/api-base-url'
+import { downloadJsonFile } from '@/lib/download-json-file'
 import { cn } from '@/lib/utils'
 import {
   SettingsPageContainer,
@@ -41,7 +53,6 @@ import {
 } from '@/components/settings/SettingsSection'
 
 const API_BASE_URL = getApiBaseUrl()
-const MAX_AVATAR_UPLOAD_BYTES = 2 * 1024 * 1024
 const EMPTY_MEMBER_PRESETS: MemberPreset[] = []
 const EMPTY_TEAM_TEMPLATES: TeamTemplate[] = []
 type ProviderRow = NonNullable<ReturnType<typeof useProviders>['data']>[number]
@@ -82,12 +93,6 @@ const CAPABILITY_FIELDS: Array<{ key: keyof TeamMemberCapabilities; label: strin
   { key: 'mergeWorkspace', label: '合并工作区' },
 ]
 
-const DEFAULT_CAPABILITIES: TeamMemberCapabilities = {
-  readRoom: false, postRoomMessage: false, mentionMembers: false,
-  stopMemberWork: false, markReadyForReview: false, readFiles: false,
-  writeFiles: false, runCommands: false, readDiff: false, mergeWorkspace: false,
-}
-
 const WORKSPACE_POLICY_OPTIONS: Array<{ value: WorkspacePolicy; label: string }> = [
   { value: 'none', label: '无' }, { value: 'shared', label: '共享' }, { value: 'dedicated', label: '独占' },
 ]
@@ -101,11 +106,11 @@ const QUEUE_MANAGEMENT_POLICY_OPTIONS: Array<{ value: TeamMemberQueueManagementP
   { value: 'own_only', label: '仅自己队列' }, { value: 'team_pending', label: '全队列待处理' },
 ]
 function createBlankMemberPresetForm(): MemberPresetFormState {
-  return { name: '', aliasesText: '', providerId: '', rolePrompt: '', capabilities: { ...DEFAULT_CAPABILITIES }, workspacePolicy: 'none', triggerPolicy: 'MENTION_ONLY', sessionPolicy: 'new_per_request', queueManagementPolicy: 'own_only', avatar: '' }
+  return { name: '', aliasesText: '', providerId: '', rolePrompt: '', capabilities: { ...DEFAULT_MEMBER_PRESET_CAPABILITIES }, workspacePolicy: 'none', triggerPolicy: 'MENTION_ONLY', sessionPolicy: 'new_per_request', queueManagementPolicy: 'own_only', avatar: '' }
 }
 
-function memberPresetToForm(preset: MemberPreset): MemberPresetFormState {
-  return { name: preset.name, aliasesText: preset.aliases.join(', '), providerId: preset.providerId, rolePrompt: preset.rolePrompt, capabilities: { ...DEFAULT_CAPABILITIES, ...preset.capabilities }, workspacePolicy: preset.workspacePolicy, triggerPolicy: preset.triggerPolicy, sessionPolicy: preset.sessionPolicy, queueManagementPolicy: preset.queueManagementPolicy, avatar: preset.avatar ?? '' }
+function memberPresetToForm(preset: CreateMemberPresetInput): MemberPresetFormState {
+  return { name: preset.name, aliasesText: preset.aliases.join(', '), providerId: preset.providerId, rolePrompt: preset.rolePrompt, capabilities: { ...DEFAULT_MEMBER_PRESET_CAPABILITIES, ...preset.capabilities }, workspacePolicy: preset.workspacePolicy, triggerPolicy: preset.triggerPolicy, sessionPolicy: preset.sessionPolicy, queueManagementPolicy: preset.queueManagementPolicy, avatar: preset.avatar ?? '' }
 }
 
 function createBlankTemplateForm(): TeamTemplateFormState { return { name: '', heartbeatTimeoutMinutes: 10, memberPresetIds: [] } }
@@ -131,8 +136,6 @@ function getCapabilityCount(capabilities: TeamMemberCapabilities): number {
 function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
-
-function isSupportedAvatarFile(file: File) { return ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) }
 
 async function uploadAvatarFile(file: File): Promise<Attachment> {
   const formData = new FormData()
@@ -186,6 +189,11 @@ export function TeamSettingsPage() {
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false)
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false)
   const avatarFileInputRef = useRef<HTMLInputElement>(null)
+  const [importedPreset, setImportedPreset] = useState<CreateMemberPresetInput | null>(null)
+  const [isReadingPresetFile, setIsReadingPresetFile] = useState(false)
+  const [isExportingPreset, setIsExportingPreset] = useState(false)
+  const [isSavingImportedPreset, setIsSavingImportedPreset] = useState(false)
+  const presetFileInputRef = useRef<HTMLInputElement>(null)
 
   const [templateMode, setTemplateMode] = useState<EditorMode>('edit')
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null)
@@ -208,7 +216,7 @@ export function TeamSettingsPage() {
       icon: <AgentLogo agentType={provider.agentType} className="size-4" />,
       disabled: availability.type === 'NOT_FOUND',
     }))
-    if (presetForm.providerId && !providerRows.some(item => item.provider.id === presetForm.providerId) && !options.some(o => o.value === presetForm.providerId)) {
+    if (presetForm.providerId && !options.some(o => o.value === presetForm.providerId)) {
       options.unshift({ value: presetForm.providerId, label: `${presetForm.providerId}${t(' (不可用)')}`, disabled: true })
     }
     return options
@@ -258,16 +266,85 @@ export function TeamSettingsPage() {
     finally { setIsUploadingAvatar(false) }
   }
 
-  const applyPresetSelection = (mode: EditorMode, preset: MemberPreset | null) => { setPresetMode(mode); setSelectedPresetId(preset?.id ?? null); setPresetForm(preset ? memberPresetToForm(preset) : createBlankMemberPresetForm()); setPresetDirty(false) }
+  const applyPresetSelection = (mode: EditorMode, preset: MemberPreset | null) => { setPresetMode(mode); setSelectedPresetId(preset?.id ?? null); setPresetForm(preset ? memberPresetToForm(preset) : createBlankMemberPresetForm()); setPresetDirty(false); setImportedPreset(null) }
   const updateTemplateField = <K extends keyof TeamTemplateFormState>(field: K, value: TeamTemplateFormState[K]) => { setTemplateForm(prev => ({ ...prev, [field]: value })); setTemplateDirty(true) }
   const applyTemplateSelection = (mode: EditorMode, template: TeamTemplate | null) => { setTemplateMode(mode); setSelectedTemplateId(template?.id ?? null); setTemplateForm(template ? teamTemplateToForm(template) : createBlankTemplateForm()); setTemplateDirty(false) }
 
-  const handlePresetSave = async () => {
-    const payload = { name: presetForm.name.trim(), aliases: parseAliasesText(presetForm.aliasesText), providerId: presetForm.providerId.trim(), rolePrompt: presetForm.rolePrompt.trim(), capabilities: { ...presetForm.capabilities }, workspacePolicy: presetForm.workspacePolicy, triggerPolicy: presetForm.triggerPolicy, sessionPolicy: presetForm.sessionPolicy, queueManagementPolicy: presetForm.queueManagementPolicy, avatar: normalizeAvatar(presetForm.avatar) }
+  const handlePresetFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setIsReadingPresetFile(true)
     try {
+      const preset = parseMemberPresetFile(JSON.parse(await file.text()))
+      if (!preset) {
+        toast.error(t('成员预设文件无效或版本不受支持。'))
+        return
+      }
+      setPresetMode('create')
+      setSelectedPresetId(null)
+      setPresetForm(memberPresetToForm(preset))
+      setPresetDirty(true)
+      setImportedPreset(preset)
+      setMobileShowEditor(true)
+    } catch {
+      toast.error(t('无法读取成员预设 JSON 文件。'))
+    } finally {
+      setIsReadingPresetFile(false)
+    }
+  }
+
+  const handleExportPreset = async (preset: MemberPreset) => {
+    setIsExportingPreset(true)
+    try {
+      let avatar = preset.avatar
+      try {
+        avatar = await embedPresetAvatar(avatar, API_BASE_URL)
+      } catch {
+        toast.warning(t('头像图片无法下载，导出的文件保留了原头像链接。'))
+      }
+      const filename = preset.name.trim().replace(/[^\p{L}\p{N}\p{M}._-]+/gu, '-').slice(0, 80)
+      downloadJsonFile(`agent-tower-member-${filename}.json`, createMemberPresetFile({ ...preset, avatar }))
+    } catch {
+      toast.error(t('导出成员预设失败。'))
+    } finally {
+      setIsExportingPreset(false)
+    }
+  }
+
+  const handlePresetSave = async () => {
+    const { name, aliasesText, providerId, rolePrompt, avatar, ...policies } = presetForm
+    const payload: CreateMemberPresetInput = {
+      ...policies,
+      name: importedPreset?.name === name ? name : name.trim(),
+      aliases: importedPreset?.aliases.join(', ') === aliasesText ? importedPreset.aliases : parseAliasesText(aliasesText),
+      providerId: providerId.trim(),
+      rolePrompt: importedPreset?.rolePrompt === rolePrompt ? rolePrompt : rolePrompt.trim(),
+      avatar: normalizeAvatar(avatar),
+    }
+    if (importedPreset) setIsSavingImportedPreset(true)
+    try {
+      if (importedPreset && payload.avatar) {
+        try {
+          const file = getEmbeddedAvatarFile(payload.avatar)
+          if (file) {
+            const attachment = await uploadAvatarFile(file)
+            payload.avatar = `${API_BASE_URL}${attachment.url}`
+            updatePresetField('avatar', payload.avatar)
+          }
+        } catch {
+          toast.error(t('无法导入头像，请清除或更换头像后重试。'))
+          return
+        }
+      }
       if (presetMode === 'create' || !selectedPresetId) { const c = await createPreset.mutateAsync(payload); applyPresetSelection('edit', c); toast.success(t('已创建')) }
       else { const u = await updatePreset.mutateAsync({ id: selectedPresetId, data: payload }); applyPresetSelection('edit', u); toast.success(t('已保存')) }
-    } catch (error) { toast.error(getErrorMessage(error, t('保存失败'))) }
+    } catch (error) {
+      toast.error(getErrorMessage(error, t('保存失败')))
+    } finally {
+      if (importedPreset) setIsSavingImportedPreset(false)
+    }
   }
 
   const handleDeletePreset = async () => {
@@ -305,7 +382,10 @@ export function TeamSettingsPage() {
   }
 
   const selectedPresetCount = getCapabilityCount(presetForm.capabilities)
-  const canSavePreset = Boolean(presetForm.name.trim()) && Boolean(presetForm.providerId.trim()) && Boolean(presetForm.rolePrompt.trim()) && !providersIsError && !presetsIsError && !createPreset.isPending && !updatePreset.isPending
+  const isPresetSaving = createPreset.isPending || updatePreset.isPending || isSavingImportedPreset
+  const needsImportProvider = importedPreset !== null && !providerOptions.some(option => option.value === presetForm.providerId && !option.disabled)
+  const canSavePreset = Boolean(presetForm.name.trim()) && Boolean(presetForm.providerId.trim()) && Boolean(presetForm.rolePrompt.trim()) && !providersIsError && !presetsIsError && !isPresetSaving && !isUploadingAvatar && !needsImportProvider
+  const isImportBusy = isReadingPresetFile || (importedPreset !== null && isPresetSaving)
   const canSaveTemplate = Boolean(templateForm.name.trim()) && !templatesIsError && !presetsIsError && !createTemplate.isPending && !updateTemplate.isPending
 
   const selectedTemplateRows = templateForm.memberPresetIds.map(id => presetById.get(id)).filter((item): item is MemberPreset => Boolean(item))
@@ -338,6 +418,7 @@ export function TeamSettingsPage() {
           <div className="inline-flex rounded-lg border border-border bg-muted/80 p-0.5">
             <button
               type="button"
+              disabled={isImportBusy}
               onClick={() => {
                 setActiveTab('presets')
                 backToList()
@@ -353,6 +434,7 @@ export function TeamSettingsPage() {
             </button>
             <button
               type="button"
+              disabled={isImportBusy}
               onClick={() => {
                 setActiveTab('templates')
                 backToList()
@@ -378,30 +460,35 @@ export function TeamSettingsPage() {
         mobileShowEditor ? (
           /* ── Preset editor (full view) ── */
           <div className="rounded-xl border border-border bg-background">
-            <div className="flex items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
-              <div className="flex items-center gap-3">
-                <button onClick={backToList} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <button onClick={backToList} disabled={isImportBusy} className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
                   <ArrowLeft size={14} />
                   {t('返回')}
                 </button>
                 <span className="text-muted-foreground">|</span>
-                <h3 className="text-[13px] font-semibold text-foreground">
-                  {presetMode === 'create' ? t('创建新预设') : selectedPreset?.name ?? t('编辑预设')}
+                <h3 className="truncate text-[13px] font-semibold text-foreground">
+                  {importedPreset ? t('导入成员预设') : presetMode === 'create' ? t('创建新预设') : selectedPreset?.name ?? t('编辑预设')}
                 </h3>
               </div>
               <div className="flex items-center gap-2">
                 {presetMode === 'edit' && selectedPreset && (
-                  <button onClick={() => setDeletePresetTarget(selectedPreset)} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors" title={t('删除')}>
-                    <Trash2 size={14} />
-                  </button>
+                  <>
+                    <ActionButton size="sm" loading={isExportingPreset} disabled={isPresetSaving} onClick={() => void handleExportPreset(selectedPreset)}>
+                      <Download size={13} /> {t('导出')}
+                    </ActionButton>
+                    <button onClick={() => setDeletePresetTarget(selectedPreset)} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors" title={t('删除')}>
+                      <Trash2 size={14} />
+                    </button>
+                  </>
                 )}
                 <Button size="sm" onClick={handlePresetSave} disabled={!canSavePreset}>
-                  {createPreset.isPending || updatePreset.isPending ? t('保存中...') : presetMode === 'create' ? t('创建') : t('保存')}
+                  {isPresetSaving ? t('保存中...') : presetMode === 'create' ? t('创建') : t('保存')}
                 </Button>
               </div>
             </div>
 
-            <div className="p-5 space-y-5">
+            <fieldset disabled={isImportBusy} className="min-w-0 p-5 space-y-5">
               {/* Identity */}
               <div className="flex items-start gap-4">
                 <div className="shrink-0">
@@ -437,6 +524,7 @@ export function TeamSettingsPage() {
                 <label className="block text-[12px] font-medium text-muted-foreground mb-1">{t('Provider')}</label>
                 <Select value={presetForm.providerId} onChange={v => updatePresetField('providerId', v)} options={providerOptions} placeholder={providerRows.find(item => item.provider.id === presetForm.providerId)?.provider.name} disabled={providersIsError} />
                 {providersIsError && <p className="mt-1 text-xs text-destructive-ink">{t('Provider 列表加载失败。')}</p>}
+                {needsImportProvider && <p role="status" className="mt-1 text-xs text-muted-foreground">{t('请选择此设备上可用的 Provider 后再创建。')}</p>}
               </div>
 
               <div>
@@ -477,16 +565,22 @@ export function TeamSettingsPage() {
                   <Select value={presetForm.queueManagementPolicy} onChange={v => updatePresetField('queueManagementPolicy', v as TeamMemberQueueManagementPolicy)} options={QUEUE_MANAGEMENT_POLICY_OPTIONS.map(o => ({ value: o.value, label: t(o.label) }))} />
                 </div>
               </div>
-            </div>
+            </fieldset>
           </div>
         ) : (
           /* ── Preset grid card wall ── */
           <div>
-            <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <span className="text-[12px] text-muted-foreground">{t('{count} 个成员预设', { count: presets.length })}</span>
-              <Button size="sm" variant="outline" onClick={openCreatePreset}>
-                <Plus size={13} /> {t('新增预设')}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <input ref={presetFileInputRef} type="file" accept=".json,application/json" className="hidden" onChange={handlePresetFileChange} />
+                <ActionButton size="sm" loading={isReadingPresetFile} disabled={presetsIsError} onClick={() => presetFileInputRef.current?.click()}>
+                  <Upload size={13} /> {t('导入')}
+                </ActionButton>
+                <Button size="sm" variant="outline" onClick={openCreatePreset} disabled={isReadingPresetFile}>
+                  <Plus size={13} /> {t('新增预设')}
+                </Button>
+              </div>
             </div>
 
             {presetsIsError ? (
@@ -495,7 +589,7 @@ export function TeamSettingsPage() {
               <SettingsEmptyState
                 message={t('暂无成员预设')}
                 action={
-                  <Button size="sm" onClick={openCreatePreset}>
+                  <Button size="sm" onClick={openCreatePreset} disabled={isReadingPresetFile}>
                     <Plus size={13} className="mr-1" /> {t('新增预设')}
                   </Button>
                 }
@@ -509,6 +603,7 @@ export function TeamSettingsPage() {
                       key={preset.id}
                       type="button"
                       onClick={() => openPresetEditor(preset)}
+                      disabled={isReadingPresetFile}
                       className="flex items-start gap-3 rounded-xl border border-border bg-background p-4 text-left transition-all hover:border-border hover:shadow-raised"
                     >
                       <MemberAvatar name={preset.name} avatar={preset.avatar} className="h-10 w-10 text-xs shrink-0" />

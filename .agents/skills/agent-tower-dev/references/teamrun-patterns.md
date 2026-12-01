@@ -27,6 +27,7 @@ Task -> TeamRun -> TeamMember
 
 - 当前 TeamRun 要求支持 worktree 的 Git 项目，每个 Task 只有一个 TeamRun；不能套用普通 Task 对非 Git 项目的支持。
 - MemberPreset/TeamTemplate 是配置。创建运行时将配置与 heartbeat timeout 快照到 TeamRun/TeamMember；preset 后续编辑不改现有成员。同一 preset 可以重复实例化，名字仅供展示与初始 mention 解析，业务关联用 `memberId`。
+- 团队协作设置以 `packages/web/src/components/team/member-preset-file.ts` 的版本化 JSON 分享单个 MemberPreset。文件保存配置字段和 Provider ID。导入先进入新预设草稿，使用当前实例可用的 Provider，通过现有创建接口保存；文件内嵌头像通过现有附件接口保存。
 - 对用户创建入口复用 `createTeamRunWithInitialRoomMessage`，它将团队、成员、首条任务消息与初始 WorkRequest 放在同一事务，失败可完整重试。
 - 成员可直接编辑快照或软移除。移除由 route 先按 `stopActive` 执行停止，停止失败不能继续移除；`membershipStatus = REMOVED` 保留历史并阻止新派活。
 - 展示状态由活跃 invocation、runtime permission wait 与待处理请求派生；无活跃工作时回到 `IDLE`。`PENDING_APPROVAL` 既可能表示 CONFIRM 请求待批，也可能表示正在运行的 ACP turn 等待权限，不能仅凭这个展示状态决定队列操作。

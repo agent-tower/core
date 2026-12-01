@@ -20,6 +20,7 @@ import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/design-system'
 import { Plus, Pencil, Trash2, CheckCircle2, XCircle, ChevronDown, Download, Upload, RotateCcw, AlertTriangle, Cpu, FlaskConical, KeyRound, Loader2 } from 'lucide-react'
+import { downloadJsonFile } from '@/lib/download-json-file'
 import {
   AgentType,
   AGENT_RUNTIME_SUPPORT,
@@ -340,18 +341,6 @@ function getEffortLabel(value: string): string {
 function formatBackupFilename(exportedAt: string): string {
   const timestamp = exportedAt.replace(/[:.]/g, '-')
   return `agent-tower-provider-backup-${timestamp}.json`
-}
-
-function downloadJsonFile(filename: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
 }
 
 function getImportActionMeta(action: ProviderImportAction) {
