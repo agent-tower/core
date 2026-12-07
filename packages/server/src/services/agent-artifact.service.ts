@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   extractAgentDownloadPaths,
+  extractAgentMarkdownImagePaths,
   normalizeAgentDownloadPath,
 } from '@agent-tower/shared';
 import type { NormalizedConversation } from '../output/types.js';
@@ -17,6 +18,8 @@ const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
 const MAX_DECLARED_ARTIFACTS_PER_TURN = 20;
 
 const MIME_TYPES: Record<string, string> = {
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
   '.csv': 'text/csv',
   '.doc': 'application/msword',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -41,6 +44,17 @@ const MIME_TYPES: Record<string, string> = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.zip': 'application/zip',
 };
+
+/** Types the chat may show inline. Everything else is only offered as a download. */
+export const INLINE_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  'image/avif',
+  'image/bmp',
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/svg+xml',
+  'image/webp',
+]);
 
 export type AgentArtifactErrorCode =
   | 'SESSION_NOT_FOUND'
@@ -72,6 +86,22 @@ export interface AgentArtifactDownload {
   hash: string;
 }
 
+export interface AgentArtifactLookupOptions {
+  /**
+   * The assistant log entry or room message that shows the file. The message
+   * keeps the version it was first resolved with.
+   */
+  messageId?: string;
+  /**
+   * How to check the managed copy before serving it. `hash` re-reads the whole
+   * copy (downloads); `size` only checks that the copy is intact on disk, which
+   * keeps repeated image views cheap.
+   */
+  verify?: 'hash' | 'size';
+}
+
+type ArtifactVersion = Omit<AgentArtifactDownload, 'id'>;
+
 function isSameOrChildPath(candidate: string, base: string): boolean {
   const relative = path.relative(base, candidate);
   return relative === '' || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative));
@@ -100,7 +130,12 @@ function snapshotForSession(sessionId: string, serialized: string | null): Norma
   }
 }
 
-function latestTurnAssistantContents(snapshot: NormalizedConversation): string[] {
+interface DeclaringMessage {
+  id: string;
+  content: string;
+}
+
+function latestTurnAssistantMessages(snapshot: NormalizedConversation): DeclaringMessage[] {
   let latestUserIndex = -1;
   for (let index = snapshot.entries.length - 1; index >= 0; index--) {
     if (snapshot.entries[index]?.entryType === 'user_message') {
@@ -111,7 +146,16 @@ function latestTurnAssistantContents(snapshot: NormalizedConversation): string[]
   return snapshot.entries
     .slice(latestUserIndex + 1)
     .filter((entry) => entry.entryType === 'assistant_message')
-    .map((entry) => entry.content);
+    .map((entry) => ({ id: entry.id, content: entry.content }));
+}
+
+function isUniqueConflict(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === 'P2002';
+}
+
+function toVersion(artifact: ArtifactVersion): ArtifactVersion {
+  const { sourcePath, originalName, mimeType, sizeBytes, storagePath, hash } = artifact;
+  return { sourcePath, originalName, mimeType, sizeBytes, storagePath, hash };
 }
 
 export class AgentArtifactService {
@@ -216,7 +260,11 @@ export class AgentArtifactService {
     }
   }
 
-  async findOrPublish(sessionId: string, requestedPath: string): Promise<AgentArtifactDownload> {
+  async findOrPublish(
+    sessionId: string,
+    requestedPath: string,
+    options: AgentArtifactLookupOptions = {},
+  ): Promise<AgentArtifactDownload> {
     const sourcePath = normalizeAgentDownloadPath(requestedPath);
     if (!sourcePath) {
       throw new AgentArtifactError(
@@ -225,13 +273,17 @@ export class AgentArtifactService {
         'Artifact path must be a safe path relative to the session working directory',
       );
     }
+    const verify = options.verify ?? 'hash';
+    if (options.messageId) {
+      return this.findOrBindMessageVersion(sessionId, options.messageId, sourcePath, verify);
+    }
 
     const existing = await prisma.agentArtifact.findUnique({
       where: { sessionId_sourcePath: { sessionId, sourcePath } },
     });
     if (existing) {
       try {
-        await this.verifyStoredArtifact(existing);
+        await this.verifyStoredArtifact(existing, verify);
         return existing;
       } catch (error) {
         if (!(error instanceof AgentArtifactError)) throw error;
@@ -241,6 +293,13 @@ export class AgentArtifactService {
     return this.publish(sessionId, sourcePath);
   }
 
+  /**
+   * Publishes the files shared (download directives and markdown images) by
+   * the latest turn's assistant messages and by this session's room messages,
+   * and records, per message, the version it shows. Messages that already have
+   * a version are skipped. This runs when a turn ends, so the copies outlive
+   * workspace cleanup even when nobody opened the conversation in the meantime.
+   */
   async publishDeclaredArtifacts(sessionId: string): Promise<{ published: number; failed: number }> {
     const session = await prisma.session.findUnique({
       where: { id: sessionId },
@@ -248,10 +307,10 @@ export class AgentArtifactService {
     });
     if (!session) return { published: 0, failed: 0 };
 
-    const contents: string[] = [];
+    const messages: DeclaringMessage[] = [];
     const snapshot = snapshotForSession(sessionId, session.logSnapshot);
     if (snapshot) {
-      contents.push(...latestTurnAssistantContents(snapshot));
+      messages.push(...latestTurnAssistantMessages(snapshot));
     }
 
     const invocations = await prisma.agentInvocation.findMany({
@@ -261,24 +320,97 @@ export class AgentArtifactService {
     if (invocations.length > 0) {
       const roomMessages = await prisma.roomMessage.findMany({
         where: { senderInvocationId: { in: invocations.map((invocation) => invocation.id) } },
-        select: { content: true },
+        select: { id: true, content: true },
+        orderBy: { createdAt: 'desc' },
       });
-      contents.push(...roomMessages.map((message) => message.content));
+      messages.push(...roomMessages);
     }
 
-    const paths = [...new Set(contents.flatMap(extractAgentDownloadPaths))]
+    // Markdown images may use absolute paths inside the working directory.
+    const workingDir = await this.findSessionWorkingDir(sessionId).catch(() => undefined);
+    const declared = messages.flatMap((message) => [
+      ...new Set([
+        ...extractAgentDownloadPaths(message.content),
+        ...extractAgentMarkdownImagePaths(message.content, workingDir),
+      ]),
+    ].map((sourcePath) => ({ messageId: message.id, sourcePath })));
+    if (declared.length === 0) return { published: 0, failed: 0 };
+
+    const bound = await prisma.agentMessageArtifact.findMany({
+      where: { sessionId, messageId: { in: [...new Set(declared.map((item) => item.messageId))] } },
+      select: { messageId: true, sourcePath: true },
+    });
+    const boundKeys = new Set(bound.map((item) => `${item.messageId}\0${item.sourcePath}`));
+    const pending = declared
+      .filter((item) => !boundKeys.has(`${item.messageId}\0${item.sourcePath}`))
       .slice(0, MAX_DECLARED_ARTIFACTS_PER_TURN);
+
     let published = 0;
     let failed = 0;
-    for (const sourcePath of paths) {
+    for (const item of pending) {
       try {
-        await this.publish(sessionId, sourcePath);
+        await this.findOrPublish(sessionId, item.sourcePath, { messageId: item.messageId, verify: 'size' });
         published++;
       } catch {
         failed++;
       }
     }
     return { published, failed };
+  }
+
+  /**
+   * The version a message shows. The first resolution reads the file as it is
+   * now and records that version for the message, so a later overwrite of the
+   * same path changes neither this message nor the next one. A file that is
+   * already gone falls back to its latest published copy.
+   */
+  private async findOrBindMessageVersion(
+    sessionId: string,
+    messageId: string,
+    sourcePath: string,
+    verify: 'hash' | 'size',
+  ): Promise<AgentArtifactDownload> {
+    const where = { sessionId_messageId_sourcePath: { sessionId, messageId, sourcePath } };
+    const bound = await prisma.agentMessageArtifact.findUnique({ where });
+    if (bound) {
+      await this.verifyStoredArtifact(bound, verify);
+      return bound;
+    }
+
+    const current = await this.publishOrLatest(sessionId, sourcePath, verify);
+    try {
+      return await prisma.agentMessageArtifact.create({
+        data: { sessionId, messageId, ...toVersion(current) },
+      });
+    } catch (error) {
+      // A concurrent request bound this message first; its version wins.
+      if (!isUniqueConflict(error)) throw error;
+      const winner = await prisma.agentMessageArtifact.findUnique({ where });
+      if (!winner) throw error;
+      await this.verifyStoredArtifact(winner, verify);
+      return winner;
+    }
+  }
+
+  private async publishOrLatest(
+    sessionId: string,
+    sourcePath: string,
+    verify: 'hash' | 'size',
+  ): Promise<AgentArtifactDownload> {
+    try {
+      return await this.publish(sessionId, sourcePath);
+    } catch (error) {
+      if (!(error instanceof AgentArtifactError)
+        || (error.code !== 'ARTIFACT_NOT_FOUND' && error.code !== 'WORKING_DIR_NOT_FOUND')) {
+        throw error;
+      }
+      const latest = await prisma.agentArtifact.findUnique({
+        where: { sessionId_sourcePath: { sessionId, sourcePath } },
+      });
+      if (!latest) throw error;
+      await this.verifyStoredArtifact(latest, verify);
+      return latest;
+    }
   }
 
   private async findSessionWorkingDir(sessionId: string): Promise<string> {
@@ -307,7 +439,7 @@ export class AgentArtifactService {
     return getWorkspaceWorkingDir(session.workspace);
   }
 
-  private async verifyStoredArtifact(artifact: AgentArtifactDownload): Promise<void> {
+  private async verifyStoredArtifact(artifact: ArtifactVersion, mode: 'hash' | 'size' = 'hash'): Promise<void> {
     let storageRootReal: string;
     let fileReal: string;
     let stat;
@@ -324,7 +456,7 @@ export class AgentArtifactService {
     if (!isSameOrChildPath(fileReal, storageRootReal) || !stat.isFile() || stat.size !== artifact.sizeBytes) {
       throw new AgentArtifactError('ARTIFACT_STORAGE_INVALID', 404, 'Published artifact is unavailable');
     }
-    if (await hashFile(fileReal) !== artifact.hash) {
+    if (mode === 'hash' && await hashFile(fileReal) !== artifact.hash) {
       throw new AgentArtifactError('ARTIFACT_STORAGE_INVALID', 404, 'Published artifact failed integrity verification');
     }
   }

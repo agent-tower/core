@@ -458,6 +458,7 @@ model Session {
   tokenUsage     String? // JSON: { totalTokens, modelContextWindow? }
   processes      ExecutionProcess[]
   artifacts      AgentArtifact[]
+  messageArtifacts AgentMessageArtifact[]
   creationSubmissionId String? @unique
   creationFingerprint String?
   inputIntent String? // JSON original user input and attachment references
@@ -523,6 +524,26 @@ model AgentArtifact {
   @@unique([sessionId, sourcePath])
   @@index([sessionId])
   @@index([hash])
+}
+
+// The file version one agent message shows (a log entry or a room message).
+// The first resolution wins, so a later overwrite of the same path does not
+// change what an earlier message shows. Rows are never updated.
+model AgentMessageArtifact {
+  id           String   @id @default(uuid())
+  sessionId    String
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  messageId    String
+  sourcePath   String
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  storagePath  String
+  hash         String
+  createdAt    DateTime @default(now())
+
+  @@unique([sessionId, messageId, sourcePath])
+  @@index([sessionId])
 }
 
 // 执行进程

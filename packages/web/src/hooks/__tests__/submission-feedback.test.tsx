@@ -35,7 +35,7 @@ vi.mock('@/hooks/use-git', async original => ({ ...await original<typeof import(
 vi.mock('@/components/workspace/WorkspacePanel', () => ({ WorkspacePanel: () => null }))
 vi.mock('@/lib/socket/manager', () => ({ socketManager: { connect: () => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false }) } }))
 vi.mock('@/lib/i18n', () => ({ useI18n: () => ({ t: (text: string) => text }) }))
-vi.mock('streamdown', () => ({ Streamdown: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
+vi.mock('streamdown', () => ({ defaultRehypePlugins: {}, Streamdown: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock('@streamdown/mermaid', () => ({ mermaid: () => null }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

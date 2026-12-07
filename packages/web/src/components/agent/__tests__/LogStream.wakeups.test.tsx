@@ -14,7 +14,7 @@ vi.mock('@/lib/socket/manager', () => ({ socketManager: { connect: () => ({ on: 
 vi.mock('@/lib/i18n', () => ({
   useI18n: () => ({ t: (value: string, params?: Record<string, unknown>) => value.replace(/\{(\w+)\}/g, (_, key: string) => String(params?.[key] ?? '')) }),
 }))
-vi.mock('streamdown', () => ({ Streamdown: ({ children }: { children: React.ReactNode }) => <div data-markdown>{children}</div> }))
+vi.mock('streamdown', () => ({ defaultRehypePlugins: {}, Streamdown: ({ children }: { children: React.ReactNode }) => <div data-markdown>{children}</div> }))
 vi.mock('@streamdown/mermaid', () => ({ mermaid: () => null }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

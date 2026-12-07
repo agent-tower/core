@@ -431,6 +431,7 @@ const MarkdownMessage = memo(({
   onOpenPreviewUrl,
   onOpenVisualization,
   downloadSessionId,
+  artifactMessageId,
 }: {
   content: string
   className?: string
@@ -439,6 +440,8 @@ const MarkdownMessage = memo(({
   onOpenPreviewUrl?: OpenPreviewUrlHandler
   onOpenVisualization?: OpenVisualizationHandler
   downloadSessionId?: string
+  /** Log entry being rendered; files it shares keep this entry's version. */
+  artifactMessageId?: string
 }) => {
   const markdown = useMemo(
     () => onOpenVisualization || downloadSessionId ? prepareMessageMarkdown(content) : content,
@@ -447,8 +450,8 @@ const MarkdownMessage = memo(({
   const mermaidPlugins = useStreamdownMermaidPlugins(markdown)
   const rehypePlugins = useMemo(() => messageLinkPlugins(workingDir), [workingDir])
   const components = useMemo(
-    () => createMessageStreamdownComponents({ workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId }),
-    [downloadSessionId, onOpenPreviewUrl, onOpenVisualization, onOpenWorkspaceFile, workingDir],
+    () => createMessageStreamdownComponents({ workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId, artifactMessageId }),
+    [artifactMessageId, downloadSessionId, onOpenPreviewUrl, onOpenVisualization, onOpenWorkspaceFile, workingDir],
   )
 
   return (
@@ -963,7 +966,7 @@ const TranslatableMessage = memo(({ log, compact, plainText, workingDir, onOpenW
   const presentation = context ? sessionTranslationPresentation(context.sessionId, log, context.overlays) : undefined
   const overlays = presentation?.overlays.filter(overlay => overlay.state !== 'NOT_REQUIRED') ?? []
   const displayed = presentation?.content ?? log.content
-  const markdownProps = { workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId }
+  const markdownProps = { workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId, artifactMessageId: log.id }
   return <div className={`relative text-foreground min-w-0 ${overlays.length ? 'pr-8' : ''} ${compact ? 'text-[13px] leading-5' : 'text-sm leading-6'}`}>
     <TranslationReveal claim={context?.enabled ? context.claimReveal : undefined} version={presentation?.version ?? null} blocks={plainText ? undefined : '.session-log-message-markdown'}>
       {plainText ? <AgentText content={displayed} compact={compact} /> : <MarkdownMessage className="space-y-2" content={displayed} {...markdownProps} />}

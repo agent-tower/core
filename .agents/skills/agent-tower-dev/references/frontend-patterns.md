@@ -52,7 +52,7 @@ App 管理单例 `lib/socket/manager.ts` 的连接生命周期；hook 可调用 
 - Preview iframe 跨 origin，工具栏通过受控 `postMessage` bridge 同步地址和历史；页面本身不能依赖 bridge。显示真实 target URL，同 endpoint 导航只换 gateway path，跨端口/协议时保存新 target 并等待新 session；新窗口使用带最新 bootstrap token 的 session URL。
 - 日志和 RoomTimeline 共用 `lib/message-markdown-links.ts`，在 Streamdown 校验 URL 前按工作目录补全文件链接。`lib/message-resource.ts` 解析编辑器相对路径及行列，`lib/preview-navigation.ts` 识别需要在服务端预览的网页地址。下载及可视化指令走 `lib/message-intent.ts`。验证链接点击时使用真实 Markdown 渲染器。
 - 来源身份由 Session Log 的当前 Session，或 RoomMessage 的 `senderInvocationId -> invocation.workspaceId/sessionId` 决定；不要从显示文本猜权限、派活或资源路径。loopback 导航缺失来源时才回退当前 workspace。
-- `codex-inline-vis` 打开 `/api/sessions/:id/visualizations/:file`，与 web target 复用 `PreviewPanel`，但不创建 loopback gateway，并禁用地址编辑/历史导航。`agent-download` 生成 `/api/sessions/:id/artifacts/download?path=...`，不能直接打开 workspace 文件路径。
+- `codex-inline-vis` 打开 `/api/sessions/:id/visualizations/:file`，与 web target 复用 `PreviewPanel`，但不创建 loopback gateway，并禁用地址编辑/历史导航。`agent-download` 生成 `/api/sessions/:id/artifacts/download?path=...`，不能直接打开 workspace 文件路径。图片类 `agent-download` 和指向工作区的 Markdown 图片在 `prepareMessageMarkdown` / `message-markdown-links.ts` 中统一转成 `agent-image` 意图，由 `components/agent/AgentImage.tsx` 通过 `/artifacts/view` 显示；消息组件把日志条目或房间消息 ID 作为 `artifactMessageId` 传下去，让每条消息固定自己的文件版本。
 
 ## 组件与验证
 

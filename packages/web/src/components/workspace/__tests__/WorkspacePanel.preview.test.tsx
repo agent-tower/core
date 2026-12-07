@@ -107,7 +107,7 @@ describe('WorkspacePanel tab navigation', () => {
     expect(link('Public').getAttribute('href')).toBe('https://example.com/docs')
     expect(link('Application').getAttribute('href')).toBe('/api/files/read')
     expect(container.querySelector('a[download="handoff.md"]')?.getAttribute('href'))
-      .toBe('/api/sessions/session-1/artifacts/download?path=docs%2Fhandoff.md')
+      .toBe('/api/sessions/session-1/artifacts/download?path=docs%2Fhandoff.md&message=answer')
     expect(container.querySelector('code[title="/home/elsewhere/file.md"]')).not.toBeNull()
     expect([...container.querySelectorAll('a')].some(anchor => anchor.textContent?.startsWith('Unsafe'))).toBe(false)
   })

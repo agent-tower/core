@@ -10,4 +10,11 @@ describe('agent output intent prompt', () => {
     expect(prompt).toContain('relative to the current working directory');
     expect(prompt).toContain('do not wrap the directive in a code fence');
   });
+
+  it('tells agents that shared images are shown as pictures', () => {
+    const prompt = appendAgentOutputIntentInstructions('Draw a chart');
+
+    expect(prompt).toContain('show the user an image such as a screenshot or chart');
+    expect(prompt).toContain('Images appear as pictures in the chat; other files appear as download buttons.');
+  });
 });

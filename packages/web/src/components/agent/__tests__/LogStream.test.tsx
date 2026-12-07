@@ -15,6 +15,7 @@ const { streamdownRenderCalls, mermaidPlugin } = vi.hoisted(() => ({
 }))
 
 vi.mock('streamdown', () => ({
+  defaultRehypePlugins: {},
   Streamdown: (props: Record<string, unknown>) => {
     streamdownRenderCalls.push(props)
     return props.children
@@ -818,9 +819,9 @@ describe('LogStream tool grouping', () => {
 
     const call = [...streamdownRenderCalls].reverse().find((item) => (
       typeof item.children === 'string'
-      && item.children.includes('/__agent-tower/message-intent/codex-inline-vis')
+      && item.children.includes('/agent-tower-intent/codex-inline-vis')
     ))
-    expect(call?.children).toContain('/__agent-tower/message-intent/codex-inline-vis')
+    expect(call?.children).toContain('/agent-tower-intent/codex-inline-vis')
     const Link = (call?.components as {
       a?: ComponentType<{
         href?: string
@@ -832,7 +833,7 @@ describe('LogStream tool grouping', () => {
 
     await act(async () => {
       root.render(
-        <Link href="/__agent-tower/message-intent/codex-inline-vis?file=agent-tower-architecture.html">
+        <Link href="/agent-tower-intent/codex-inline-vis?file=agent-tower-architecture.html">
           agent-tower-architecture.html
         </Link>,
       )
@@ -859,7 +860,7 @@ describe('LogStream tool grouping', () => {
 
     const call = [...streamdownRenderCalls].reverse().find((item) => (
       typeof item.children === 'string'
-      && item.children.includes('/__agent-tower/message-intent/agent-download')
+      && item.children.includes('/agent-tower-intent/agent-download')
     ))
     const Link = (call?.components as {
       a?: ComponentType<{
@@ -872,7 +873,7 @@ describe('LogStream tool grouping', () => {
 
     await act(async () => {
       root.render(
-        <Link href="/__agent-tower/message-intent/agent-download?file=output%2Ffinal-report.pdf">
+        <Link href="/agent-tower-intent/agent-download?file=output%2Ffinal-report.pdf">
           output/final-report.pdf
         </Link>,
       )

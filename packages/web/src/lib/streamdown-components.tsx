@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/i18n'
 import { localImageUrl, resolveMessageResource, workspaceImageUrl } from '@/lib/message-resource'
 import { agentArtifactDownloadUrl, resolveMessageIntent } from '@/lib/message-intent'
 import { isServerReachablePreviewUrl } from '@/lib/preview-navigation'
+import { AgentImage } from '@/components/agent/AgentImage'
 
 export type OpenPreviewUrlHandler = (url: string) => void
 export type OpenVisualizationHandler = (file: string) => void
@@ -17,6 +18,8 @@ interface MessageComponentOptions {
   onOpenPreviewUrl?: OpenPreviewUrlHandler
   onOpenVisualization?: OpenVisualizationHandler
   downloadSessionId?: string
+  /** Log entry or room message being rendered; shared files keep its version. */
+  artifactMessageId?: string
 }
 
 const BaseMarkdownImage = ({
@@ -48,7 +51,7 @@ const MarkdownLink = ({
   ...props
 }: AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps & MessageComponentOptions) => {
   const { t } = useI18n()
-  const { workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId } = props
+  const { workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId, artifactMessageId } = props
   const intent = resolveMessageIntent(href)
   const resource = resolveMessageResource(href, workingDir)
   const linkProps = { ...props } as AnchorHTMLAttributes<HTMLAnchorElement> & MessageComponentOptions
@@ -57,6 +60,7 @@ const MarkdownLink = ({
   delete linkProps.onOpenPreviewUrl
   delete linkProps.onOpenVisualization
   delete linkProps.downloadSessionId
+  delete linkProps.artifactMessageId
   // 句子里的链接：墨色 + 灰下划线（设计系统的 TextLink），蓝色只留给「运行中 / 信息」
   const linkClassName = textLinkClassName(className)
   const inlineActionClassName = textLinkClassName('inline-flex max-w-full items-center gap-1.5 align-middle font-medium')
@@ -80,7 +84,7 @@ const MarkdownLink = ({
     if (!downloadSessionId) return <code title={intent.file}>{intent.file}</code>
     return (
       <a
-        href={agentArtifactDownloadUrl(downloadSessionId, intent.file)}
+        href={agentArtifactDownloadUrl(downloadSessionId, intent.file, artifactMessageId)}
         download={intent.file.split('/').at(-1)}
         title={t('Download file')}
         className={inlineActionClassName}
@@ -142,6 +146,7 @@ export function createMessageStreamdownComponents({
   onOpenPreviewUrl,
   onOpenVisualization,
   downloadSessionId,
+  artifactMessageId,
 }: MessageComponentOptions): Components {
   return {
     ...streamdownComponents,
@@ -153,9 +158,22 @@ export function createMessageStreamdownComponents({
         onOpenPreviewUrl={onOpenPreviewUrl}
         onOpenVisualization={onOpenVisualization}
         downloadSessionId={downloadSessionId}
+        artifactMessageId={artifactMessageId}
       />
     ),
     img: (props) => {
+      const intent = resolveMessageIntent(props.src ?? '')
+      if (intent?.type === 'agent-image') {
+        return (
+          <AgentImage
+            file={intent.file}
+            alt={props.alt}
+            sessionId={downloadSessionId}
+            messageId={artifactMessageId}
+            workingDir={workingDir}
+          />
+        )
+      }
       const resource = resolveMessageResource(props.src ?? '', workingDir)
       const src = resource.type === 'workspace-file' && workingDir
         ? workspaceImageUrl(workingDir, resource.path)

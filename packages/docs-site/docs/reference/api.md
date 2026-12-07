@@ -149,7 +149,8 @@ Agent Tower 关闭时停止托管服务；启动时将遗留的期望运行记�
 | `GET` | `/api/sessions/:id/logs` | 获取日志快照；`view=light` 返回轻量视图（见下文），默认 `full` 返回完整日志 |
 | `GET` | `/api/sessions/:id/logs/entries?entries=<id>:<长度>,...` | 读取轻量视图省略的工具输出全文，一次 1–50 个，每个 ID 单独做 URL 编码；返回 `{entries:[{id,length,content}]}`（`length` 原样回显请求值，用于区分同 ID 条目），找不到的条目不返回 |
 | `GET` | `/api/sessions/:id/visualizations/:file` | 读取当前 Codex thread 的内联可视化 HTML |
-| `GET` | `/api/sessions/:id/artifacts/download?path=...` | 校验并下载 Session 声明的持久化产物 |
+| `GET` | `/api/sessions/:id/artifacts/download?path=...&message=...` | 校验并下载 Session 声明的持久化产物；带 `message`（日志条目或房间消息 ID）时返回该消息显示的版本 |
+| `GET` | `/api/sessions/:id/artifacts/view?path=...&message=...` | 在消息中显示图片产物（仅图片类型，`inline`，按内容 hash 缓存，SVG 带 sandbox CSP） |
 
 日志轻量视图（`view=light`）与完整日志的条目和下标一一对应，实时 patch 照常适用。区别只在 `tool_use` 条目：超过 1024 个字符的工具输出只保留开头一段（标题行或 ACP `Input` 块，最多 600 个字符），并用 `contentOmitted` 记录全文长度；`metadata.toolContent` 与 `metadata.fileChanges` 不返回。之后对该条目 `content` 的 `replace` patch 带来全文，条目随即完整。网页在展开工具项时按 `条目ID:长度` 读取全文；条目 ID 可能重复，长度用于区分。
 

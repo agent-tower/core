@@ -13,6 +13,18 @@ import {
   AgentArtifactService,
 } from '../../services/agent-artifact.service.js';
 
+function artifactFixture(storagePath: string, originalName: string, mimeType: string, body: string) {
+  return {
+    id: 'artifact-1',
+    sourcePath: `output/${originalName}`,
+    originalName,
+    mimeType,
+    sizeBytes: Buffer.byteLength(body),
+    storagePath,
+    hash: mimeType === 'image/png' ? 'hash-png' : 'hash',
+  };
+}
+
 describe('session visualization route', () => {
   let app: FastifyInstance;
   let readSpy: ReturnType<typeof vi.spyOn>;
@@ -93,7 +105,97 @@ describe('session visualization route', () => {
     expect(response.headers['content-disposition']).toContain('attachment;');
     expect(response.headers['content-disposition']).toContain("filename*=UTF-8''");
     expect(response.body).toBe('pdf bytes');
-    expect(downloadSpy).toHaveBeenCalledWith('session-1', 'output/report.pdf');
+    expect(downloadSpy).toHaveBeenCalledWith('session-1', 'output/report.pdf', { messageId: undefined, verify: 'hash' });
+  });
+
+  it('downloads the version a message showed when the message is named', async () => {
+    const storagePath = path.join(tempDir, 'chart.png');
+    await fs.writeFile(storagePath, 'png bytes');
+    downloadSpy.mockResolvedValue(artifactFixture(storagePath, 'chart.png', 'image/png', 'png bytes'));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/download?path=output%2Fchart.png&message=entry-1',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-disposition']).toContain('attachment;');
+    expect(downloadSpy).toHaveBeenCalledWith('session-1', 'output/chart.png', { messageId: 'entry-1', verify: 'hash' });
+  });
+
+  it('shows a message image inline with immutable caching', async () => {
+    const storagePath = path.join(tempDir, 'chart.png');
+    await fs.writeFile(storagePath, 'png bytes');
+    downloadSpy.mockResolvedValue(artifactFixture(storagePath, '图表.png', 'image/png', 'png bytes'));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/view?path=output%2Fchart.png&message=entry-1',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('image/png');
+    expect(response.headers['content-disposition']).toContain('inline;');
+    expect(response.headers['content-disposition']).toContain("filename*=UTF-8''");
+    expect(response.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(response.headers.etag).toBe('"hash-png"');
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['content-security-policy']).toBeUndefined();
+    expect(response.body).toBe('png bytes');
+    expect(downloadSpy).toHaveBeenCalledWith('session-1', 'output/chart.png', { messageId: 'entry-1', verify: 'size' });
+  });
+
+  it('revalidates images shown without a message and answers 304 for a matching ETag', async () => {
+    const storagePath = path.join(tempDir, 'chart.png');
+    await fs.writeFile(storagePath, 'png bytes');
+    downloadSpy.mockResolvedValue(artifactFixture(storagePath, 'chart.png', 'image/png', 'png bytes'));
+
+    const first = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/view?path=output%2Fchart.png',
+    });
+    const second = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/view?path=output%2Fchart.png',
+      headers: { 'if-none-match': 'W/"other", "hash-png"' },
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['cache-control']).toBe('private, no-cache');
+    expect(second.statusCode).toBe(304);
+    expect(second.body).toBe('');
+  });
+
+  it('sandboxes SVG images so they cannot run scripts when opened directly', async () => {
+    const storagePath = path.join(tempDir, 'diagram.svg');
+    await fs.writeFile(storagePath, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    downloadSpy.mockResolvedValue(artifactFixture(storagePath, 'diagram.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/view?path=diagram.svg&message=entry-1',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('image/svg+xml');
+    expect(response.headers['content-security-policy']).toContain('sandbox');
+    expect(response.headers['content-security-policy']).toContain("default-src 'none'");
+  });
+
+  it('refuses to show files that are not images or names that are not message ids', async () => {
+    const notImage = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/view?path=output%2Freport.html',
+    });
+    const badMessage = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/session-1/artifacts/view?path=chart.png&message=a%2Fb',
+    });
+
+    expect(notImage.statusCode).toBe(415);
+    expect(notImage.json()).toMatchObject({ code: 'ARTIFACT_NOT_IMAGE' });
+    expect(badMessage.statusCode).toBe(400);
+    expect(downloadSpy).not.toHaveBeenCalled();
   });
 
   it('maps artifact service failures to structured HTTP errors', async () => {

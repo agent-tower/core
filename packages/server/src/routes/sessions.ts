@@ -8,7 +8,7 @@ import { AgentType, SessionContext } from '../types/index.js';
 import { sessionLogReader } from '../services/session-log-reader.js';
 import { prisma } from '../utils/index.js';
 import { getProviderById } from '../executors/index.js';
-import { RuntimeType } from '@agent-tower/shared';
+import { RuntimeType, isAgentImagePath } from '@agent-tower/shared';
 import { ServiceError } from '../errors.js';
 import { assertWorkspaceSessionAvailable } from '../services/session-resource-cleanup.js';
 import {
@@ -18,6 +18,7 @@ import {
 import {
   AgentArtifactError,
   AgentArtifactService,
+  INLINE_IMAGE_MIME_TYPES,
 } from '../services/agent-artifact.service.js';
 import { TeamSchedulerService } from '../services/team-scheduler.service.js';
 import { INTERNAL_API_INVOCATION_ID_HEADER } from '../utils/internal-api-token.js';
@@ -103,7 +104,12 @@ const artifactDownloadParamsSchema = z.object({
 
 const artifactDownloadQuerySchema = z.object({
   path: z.string().min(1).max(1024),
+  /** Log entry or room message that shows the file; it keeps its own version. */
+  message: z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/).optional(),
 });
+
+// An SVG opened in its own tab is a document on this origin; keep it inert.
+const SVG_IMAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 const VISUALIZATION_CSP = [
   "default-src 'none'",
@@ -125,7 +131,7 @@ function isConversationSession(session: { context?: string | null; conversationI
   return session.context === SessionContext.CONVERSATION || Boolean(session.conversationId);
 }
 
-function contentDispositionAttachment(fileName: string): string {
+function contentDisposition(type: 'attachment' | 'inline', fileName: string): string {
   const fallback = fileName
     .replace(/[^\x20-\x7e]/g, '_')
     .replace(/["\\]/g, '_')
@@ -133,7 +139,16 @@ function contentDispositionAttachment(fileName: string): string {
   const encoded = encodeURIComponent(fileName).replace(/[!'()*]/g, (character) => (
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   ));
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+  return `${type}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+function matchesEtag(header: string | string[] | undefined, etag: string): boolean {
+  const values = Array.isArray(header) ? header.join(',') : header;
+  if (!values) return false;
+  return values.split(',').some((value) => {
+    const candidate = value.trim();
+    return candidate === '*' || candidate === etag || candidate === `W/${etag}`;
+  });
 }
 
 function validateWorkspaceBackedSession(existing: {
@@ -305,13 +320,78 @@ export async function sessionRoutes(app: FastifyInstance) {
         const artifact = await artifactService.findOrPublish(
           parsedParams.data.id,
           parsedQuery.data.path,
+          { messageId: parsedQuery.data.message, verify: 'hash' },
         );
         return reply
           .type(artifact.mimeType)
-          .header('Content-Disposition', contentDispositionAttachment(artifact.originalName))
+          .header('Content-Disposition', contentDisposition('attachment', artifact.originalName))
           .header('Content-Length', String(artifact.sizeBytes))
           .header('Cache-Control', 'private, no-store')
           .header('X-Content-Type-Options', 'nosniff')
+          .send(createReadStream(artifact.storagePath));
+      } catch (error) {
+        if (error instanceof AgentArtifactError) {
+          reply.code(error.statusCode);
+          return { error: error.message, code: error.code };
+        }
+        throw error;
+      }
+    },
+  );
+
+  // Shows an image the agent shared, inside the chat. Same lookup as the
+  // download, but only for image types, displayed inline and cacheable.
+  app.get<{ Params: { id: string }; Querystring: { path: string; message?: string } }>(
+    '/sessions/:id/artifacts/view',
+    async (request, reply) => {
+      const parsedParams = artifactDownloadParamsSchema.safeParse(request.params);
+      const parsedQuery = artifactDownloadQuerySchema.safeParse(request.query);
+      if (!parsedParams.success || !parsedQuery.success) {
+        reply.code(400);
+        return {
+          error: 'Validation failed',
+          code: 'VALIDATION_ERROR',
+          details: !parsedParams.success
+            ? parsedParams.error.errors
+            : !parsedQuery.success
+              ? parsedQuery.error.errors
+              : [],
+        };
+      }
+      if (!isAgentImagePath(parsedQuery.data.path)) {
+        reply.code(415);
+        return { error: 'Only image artifacts can be viewed inline', code: 'ARTIFACT_NOT_IMAGE' };
+      }
+
+      try {
+        const messageId = parsedQuery.data.message;
+        const artifact = await artifactService.findOrPublish(
+          parsedParams.data.id,
+          parsedQuery.data.path,
+          { messageId, verify: 'size' },
+        );
+        if (!INLINE_IMAGE_MIME_TYPES.has(artifact.mimeType)) {
+          reply.code(415);
+          return { error: 'Only image artifacts can be viewed inline', code: 'ARTIFACT_NOT_IMAGE' };
+        }
+
+        const etag = `"${artifact.hash}"`;
+        reply
+          .header('ETag', etag)
+          // A message keeps the version it first showed, so its URL never
+          // changes content. Without a message, revalidate against the hash.
+          .header('Cache-Control', messageId ? 'private, max-age=31536000, immutable' : 'private, no-cache')
+          .header('X-Content-Type-Options', 'nosniff');
+        if (artifact.mimeType === 'image/svg+xml') {
+          reply.header('Content-Security-Policy', SVG_IMAGE_CSP);
+        }
+        if (matchesEtag(request.headers['if-none-match'], etag)) {
+          return reply.code(304).send();
+        }
+        return reply
+          .type(artifact.mimeType)
+          .header('Content-Disposition', contentDisposition('inline', artifact.originalName))
+          .header('Content-Length', String(artifact.sizeBytes))
           .send(createReadStream(artifact.storagePath));
       } catch (error) {
         if (error instanceof AgentArtifactError) {

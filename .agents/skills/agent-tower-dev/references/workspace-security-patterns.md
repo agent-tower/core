@@ -65,7 +65,7 @@
 - `routes/files.ts` / `filesystem.ts` 有路径、realpath、symlink 和内部 data dir 保护。文件编辑器允许用户浏览指定目录，与受 Session 绑定的交付文件不同；新增文件端点应复用适用的根目录约束，不把任意路径交给读写 API。
 - `routes/attachments.ts` 管理上传、hash 去重、元数据和历史文件，`services/attachment-context.ts` 生成 Agent 附件上下文。附件 ID、浏览器 URL、磁盘 storagePath 是不同用途；沿客户端 URL 解析入口，不把本机绝对路径作为远程浏览器图片 URL。
 - Codex visualization 由 `services/agent-visualization.service.ts` 从有效 `CODEX_HOME/visualizations/YYYY/MM/DD/<threadId>` 读取，仅允许当前 Session snapshot 绑定的 thread。文件名、realpath containment、大小及 `routes/sessions.ts` 的 iframe CSP/sandbox 都需要服务端约束。
-- `::agent-download{file="relative/path"}` 是 provider-neutral 的交付声明。`services/agent-artifact.service.ts` 从 CHAT turn 的 assistant/来源 invocation 消息提取声明，用 Session 的 workspace/conversation 解析真实目录，校验路径/大小后复制到 data/artifacts 并记录 hash。下载读取持久化副本，不重新读取客户端传入的 workingDir 或 Agent 原始文件路径。
+- `::agent-download{file="relative/path"}` 是 provider-neutral 的交付声明。`services/agent-artifact.service.ts` 从 CHAT turn 的 assistant/来源 invocation 消息提取声明，用 Session 的 workspace/conversation 解析真实目录，校验路径/大小后复制到 data/artifacts 并记录 hash。下载读取持久化副本，不重新读取客户端传入的 workingDir 或 Agent 原始文件路径。`AgentMessageArtifact` 按 (session, 消息, 路径) 记录消息第一次解析到的版本，之后不再改写；`/artifacts/view` 只服务图片类型，按 `message` 返回不可变缓存，SVG 额外带 `sandbox` CSP，查看时只校验副本大小，下载时仍完整校验 hash。
 
 ## 按改动验证
 

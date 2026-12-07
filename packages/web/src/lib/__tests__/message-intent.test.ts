@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   agentVisualizationUrl,
   agentArtifactDownloadUrl,
+  agentArtifactViewUrl,
   prepareMessageMarkdown,
   resolveMessageIntent,
 } from '@/lib/message-intent'
@@ -13,7 +14,7 @@ describe('message intents', () => {
       '::codex-inline-vis{file="agent-tower-architecture.html"}',
     ].join('\n'))
 
-    expect(markdown).toContain('[agent-tower-architecture.html](')
+    expect(markdown).toContain('[](')
     const href = markdown.match(/\]\(([^)]+)\)/)?.[1]
     expect(href && resolveMessageIntent(href)).toEqual({
       type: 'codex-inline-visualization',
@@ -52,7 +53,7 @@ describe('message intents', () => {
 
     expect(prepareMessageMarkdown(content)).toBe(content)
     expect(resolveMessageIntent(
-      '/__agent-tower/message-intent/agent-download?file=../secret.txt',
+      '/agent-tower-intent/agent-download?file=../secret.txt',
     )).toBeNull()
   })
 
@@ -61,7 +62,7 @@ describe('message intents', () => {
 
     expect(prepareMessageMarkdown(content)).toBe(content)
     expect(resolveMessageIntent(
-      '/__agent-tower/message-intent/codex-inline-vis?file=../secret.html',
+      '/agent-tower-intent/codex-inline-vis?file=../secret.html',
     )).toBeNull()
   })
 
@@ -73,5 +74,38 @@ describe('message intents', () => {
   it('builds a session-scoped artifact download URL', () => {
     expect(agentArtifactDownloadUrl('session/1', 'output/final report.pdf'))
       .toContain('/sessions/session%2F1/artifacts/download?path=output%2Ffinal+report.pdf')
+  })
+
+  it('turns image download directives into image intents and groups neighbours', () => {
+    const markdown = prepareMessageMarkdown([
+      'Two renders:',
+      '::agent-download{file="output/a [draft].png"}',
+      '',
+      '::agent-download{file="output/b.JPG"}',
+      'Next step.',
+    ].join('\n'))
+
+    expect(markdown).toBe([
+      'Two renders:',
+      '',
+      '![](/agent-tower-intent/agent-image?file=output%2Fa%20%5Bdraft%5D.png)',
+      '![](/agent-tower-intent/agent-image?file=output%2Fb.JPG)',
+      '',
+      'Next step.',
+    ].join('\n'))
+    expect(resolveMessageIntent('/agent-tower-intent/agent-image?file=output%2Fb.JPG'))
+      .toEqual({ type: 'agent-image', file: 'output/b.JPG' })
+  })
+
+  it('rejects image intents for unsafe paths and non-image files', () => {
+    expect(resolveMessageIntent('/agent-tower-intent/agent-image?file=..%2Fsecret.png')).toBeNull()
+    expect(resolveMessageIntent('/agent-tower-intent/agent-image?file=output%2Freport.pdf')).toBeNull()
+  })
+
+  it('adds the showing message to artifact URLs', () => {
+    expect(agentArtifactDownloadUrl('session-1', 'output/a.png', 'entry-1'))
+      .toContain('/sessions/session-1/artifacts/download?path=output%2Fa.png&message=entry-1')
+    expect(agentArtifactViewUrl('session-1', 'output/a.png', 'entry-1'))
+      .toContain('/sessions/session-1/artifacts/view?path=output%2Fa.png&message=entry-1')
   })
 })

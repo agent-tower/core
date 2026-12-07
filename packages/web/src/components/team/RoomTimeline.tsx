@@ -216,6 +216,7 @@ function RoomMessageMarkdown({
   onOpenPreviewUrl,
   onOpenVisualization,
   downloadSessionId,
+  artifactMessageId,
 }: {
   content: string
   isUser?: boolean
@@ -224,6 +225,8 @@ function RoomMessageMarkdown({
   onOpenPreviewUrl?: OpenPreviewUrlHandler
   onOpenVisualization?: OpenVisualizationHandler
   downloadSessionId?: string
+  /** Room message being rendered; files it shares keep this message's version. */
+  artifactMessageId?: string
 }) {
   const markdown = useMemo(
     () => onOpenVisualization || downloadSessionId ? prepareMessageMarkdown(content) : content,
@@ -232,8 +235,8 @@ function RoomMessageMarkdown({
   const mermaidPlugins = useStreamdownMermaidPlugins(markdown)
   const rehypePlugins = useMemo(() => messageLinkPlugins(workingDir), [workingDir])
   const components = useMemo(
-    () => createMessageStreamdownComponents({ workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId }),
-    [downloadSessionId, onOpenPreviewUrl, onOpenVisualization, onOpenWorkspaceFile, workingDir],
+    () => createMessageStreamdownComponents({ workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId, artifactMessageId }),
+    [artifactMessageId, downloadSessionId, onOpenPreviewUrl, onOpenVisualization, onOpenWorkspaceFile, workingDir],
   )
 
   return (
@@ -598,7 +601,7 @@ function CollapsibleRoomMessageContent({
         )}
         style={isCollapsed ? { maxHeight: ROOM_MESSAGE_COLLAPSED_MAX_HEIGHT } : undefined}
       >
-        <RoomMessageMarkdown content={renderContent} isUser={isUser} workingDir={workingDir} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenPreviewUrl={onOpenPreviewUrl} onOpenVisualization={onOpenVisualization} downloadSessionId={downloadSessionId} />
+        <RoomMessageMarkdown content={renderContent} isUser={isUser} workingDir={workingDir} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenPreviewUrl={onOpenPreviewUrl} onOpenVisualization={onOpenVisualization} downloadSessionId={downloadSessionId} artifactMessageId={message.id} />
         {isCollapsed && (
           <div
             className={cn(
@@ -792,7 +795,7 @@ function RoomTranslationBody({ overlay, translations, enabled, body }: {
       <TranslationComparison original={original} getOriginal={originalText} canCopy={valid}
         onOpen={() => { if (overlay.originalTextTruncated) void load().catch(() => undefined) }} loading={loading} error={error}>
         <RoomMessageMarkdown content={original} workingDir={body.workingDir} onOpenWorkspaceFile={body.onOpenWorkspaceFile}
-          onOpenPreviewUrl={body.onOpenPreviewUrl} onOpenVisualization={body.onOpenVisualization} downloadSessionId={body.downloadSessionId} />
+          onOpenPreviewUrl={body.onOpenPreviewUrl} onOpenVisualization={body.onOpenVisualization} downloadSessionId={body.downloadSessionId} artifactMessageId={body.message.id} />
         <TranslationState state={overlay.state} errorCode={overlay.errorCode} enabled={enabled} onRetry={() => translations.retry(overlay)} />
       </TranslationComparison>
     </div>}

@@ -322,6 +322,8 @@ export const messages: Record<AppLocale, Record<string, string>> = {
     'Preview': '预览',
     'Open visualization': '打开可视化',
     'Download file': '下载文件',
+    'View image': '查看图片',
+    'Image preview unavailable': '无法预览图片',
     'Viewing agent visualization': '正在查看 Agent 可视化',
     'Session file': '会话文件',
     'Coming soon...': '即将推出...',

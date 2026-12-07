@@ -55,11 +55,11 @@ Team Room 不是流水日志。发送消息前判断它是否对用户、其他�
 <room_image_display_rules>
 ## Team Room 图片展示规则
 
-如果需要向用户展示本地图片，应先确认图片文件存在，然后通过 `post_room_message` 发送到 Team Room，并在 `content` 中使用带绝对路径的 Markdown 图片语法：
+如果需要向用户展示本地图片，应先确认图片文件存在，然后通过 `post_room_message` 发送到 Team Room，并在 `content` 中单独一行写：
 
-`![简短说明](/absolute/path/to/result.png)`
+::agent-download{file="output/result.png"}
 
-不要只发送文件路径，也不要仅在普通输出中提及图片。
+把示例换成相对当前工作目录的图片路径：使用正斜杠，不能是绝对路径或包含 `..`，也不要放进代码块。图片会直接显示在 Team Room 中。不要只发送文件路径，也不要仅在普通输出中提及图片。
 </room_image_display_rules>
 
 <result_message_contract>
