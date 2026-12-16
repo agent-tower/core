@@ -1,0 +1,3 @@
+# Rendered videos and PDFs are too big for git. Rebuild them from src/ (see src/README.md).
+*.mp4
+*.pdf

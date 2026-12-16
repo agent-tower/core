@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Agent Tower — The command center for your army of AI agents</title>
+<meta name="description" content="A keynote about Agent Tower: run many AI coding agents in parallel, in teams, from one place.">
+<link rel="icon" href="%%URI:logo-96.webp%%">
+<!--
+  Agent Tower keynote. One self-contained file: fonts, images and code are inline.
+  Keys: → / Space next · ← back · Home / End · F fullscreen · L language · N notes · O overview
+  Fonts: Inter and JetBrains Mono, SIL Open Font License 1.1. Icons: Lucide (ISC). Agent logos belong to their owners.
+-->
+<style>
+:root {
+  --logo: url(%%URI:logo-760.webp%%);
+  --logo-sm: url(%%URI:logo-96.webp%%);
+}
+.av-lead { background-image: url(%%URI:av-03-tester.webp%%); }
+.av-dev { background-image: url(%%URI:av-01-developer.webp%%); }
+.av-rev { background-image: url(%%URI:av-15-reviewer.webp%%); }
+.av-test { background-image: url(%%URI:av-04-devops.webp%%); }
+<!--@CSS-->
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="i-slash" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="9" x2="15" y1="15" y2="9"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 24 24"><path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-check2" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-alarm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+    <symbol id="i-lang" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-toggle" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="6"/><circle cx="8" cy="12" r="2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/></symbol>
+    <symbol id="i-tower" viewBox="0 0 24 24"><path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9"/><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5"/><circle cx="12" cy="9" r="2"/><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47"/><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1"/><path d="M9.5 18h5"/><path d="m8 22 4-11 4 11"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+    <!--@AGENT_SPRITE-->
+  </defs>
+</svg>
+
+<div id="viewport">
+<div id="stage">
+
+<!-- ================================================================ 1 · TITLE -->
+<section class="slide s-title" data-chapter="" data-hook="title">
+  <div class="sky"></div>
+  <canvas data-runway="title"></canvas>
+  <div class="floor-glow a-fade" style="--d:600"></div>
+  <div class="logo-wrap title-logo a-zoom" style="--d:150">
+    <div class="logo-obj"></div><div class="logo-bloom"></div><div class="logo-core"></div>
+  </div>
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:500"><x-en>Open source · Local-first · 11 agent CLIs</x-en><x-zh>开源 · 本地优先 · 支持 11 种 Agent CLI</x-zh></div>
+    <h1 class="display grad a-rise" style="--d:650">Agent Tower</h1>
+    <p class="lede a-rise" style="--d:850"><x-en>The command center for your army of AI coding agents.</x-en><x-zh>指挥你的 AI 编程 Agent 军团的控制塔。</x-zh></p>
+    <div class="install a-rise" style="--d:1100"><span class="p">$</span> npm i -g agent-tower <span class="sep"></span><span class="note"><x-en>Free · Apache-2.0</x-en><x-zh>免费 · Apache-2.0</x-zh></span></div>
+  </div>
+  <aside class="notes">
+    <x-en>Agent Tower is an open-source dashboard that runs on your own machine. It lets you run many AI coding agents at once (Claude Code, Codex, Gemini and more) and keeps them organized, isolated and working together.</x-en>
+    <x-zh>Agent Tower 是一个运行在你自己机器上的开源控制台。它让你同时指挥很多 AI 编程 Agent（Claude Code、Codex、Gemini 等），并让它们井然有序、互不干扰、协同工作。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 2 · HOOK -->
+<section class="slide s-hook" data-chapter="problem" data-hook="hook">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>How most of us use AI agents</x-en><x-zh>大多数人这样用 AI Agent</x-zh></div>
+    <h2 class="h1 a-rise" style="--d:250"><x-en>One agent.<br>One terminal.</x-en><x-zh>一个 Agent，<br>一个终端。</x-zh><span class="sub a-rise" style="--d:1500"><x-en>One human,<br>watching it type.</x-en><x-zh>外加一个<br>盯着它打字的人。</x-zh></span></h2>
+  </div>
+  <div class="term a-right" style="--d:400">
+    <div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">claude — ~/shop-web</span></div>
+    <div class="term-body"><span class="hook-line"><span class="p">$ </span><span data-type data-type-delay="900" data-type-speed="42">claude "fix the flaky checkout test"</span></span><span class="hook-line a-fade" style="--d:2900"><span class="w">● </span>I'll start by exploring the codebase.</span><span class="hook-line a-fade c" style="--d:3500">  └ Read 214 files</span><span class="hook-line a-fade" style="--d:4300"><span class="o think">● </span>Thinking…</span><span class="hook-line a-fade" style="--d:6600"><span class="o think">● </span>Still thinking…</span><span class="hook-line a-fade" style="--d:8600"><span class="o think">● </span>Still thinking…</span><span class="hook-line"><span class="cursor"></span></span></div>
+  </div>
+  <div class="watch a-pop" style="--d:2200"><svg class="ic"><use href="#i-clock"/></svg><x-en>You've been watching for</x-en><x-zh>你已经盯着看了</x-zh> <b data-clock="00:23:41">00:23:41</b></div>
+  <aside class="notes">
+    <x-en>This is how most of us started. You give an agent a task, then sit and watch it type. It's powerful, but you've become a full-time babysitter.</x-en>
+    <x-zh>我们大多是这样开始的：给 Agent 一个任务，然后坐着看它打字。它很强大，但你成了全职保姆。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 3 · CHAOS -->
+<section class="slide s-chaos" data-chapter="problem" data-hook="chaos">
+  <div class="chaos-field">
+    <div class="mt" style="left:880px;top:96px;--r:-3deg;--d:150;--sp:6s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">claude — checkout</span></div><div class="scr"><div class="roll">● Editing src/cart.ts
+  └ +18 −4
+● Running npm test
+  <span class="g">✓ 41 passed</span>  <span class="r">✗ 1 failed</span>
+● Retrying checkout.spec.ts
+● Editing src/cart.ts
+● Editing src/cart.ts
+  └ +18 −4
+● Running npm test
+  <span class="g">✓ 41 passed</span>  <span class="r">✗ 1 failed</span>
+● Retrying checkout.spec.ts
+● Editing src/cart.ts
+</div></div></div>
+    <div class="mt" style="left:1320px;top:118px;--r:2.5deg;--d:300;--sp:7.5s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">codex — auth</span></div><div class="scr"><div class="roll">› Reading src/auth/session.ts
+› Applying patch (3 hunks)
+› npm run lint
+  <span class="y">warning: unused var 'token'</span>
+› Applying patch (1 hunk)
+› Thinking…
+› Reading src/auth/session.ts
+› Applying patch (3 hunks)
+› npm run lint
+  <span class="y">warning: unused var 'token'</span>
+› Applying patch (1 hunk)
+› Thinking…
+</div></div></div>
+    <div class="mt" style="left:1470px;top:330px;--r:-1.5deg;--d:450;--sp:8s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">gemini — docs</span></div><div class="scr"><div class="roll">* Translating docs/guide.md
+* 12 / 48 sections
+* Writing docs/ja/guide.md
+* 13 / 48 sections
+* Writing docs/ja/api.md
+* 14 / 48 sections
+* Translating docs/guide.md
+* 12 / 48 sections
+* Writing docs/ja/guide.md
+* 13 / 48 sections
+* Writing docs/ja/api.md
+* 14 / 48 sections
+</div></div></div>
+    <div class="mt" style="left:960px;top:372px;--r:1.8deg;--d:600;--sp:5.5s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">claude — refactor</span></div><div class="scr"><div class="roll">● Renaming CartItem → LineItem
+  └ 37 files changed
+● Updating imports
+● Editing src/cart.ts
+● Running tsc
+  <span class="r">error TS2304: 'CartItem'</span>
+● Renaming CartItem → LineItem
+  └ 37 files changed
+● Updating imports
+● Editing src/cart.ts
+● Running tsc
+  <span class="r">error TS2304: 'CartItem'</span>
+</div></div></div>
+    <div class="mt" style="left:1230px;top:556px;--r:-2.2deg;--d:720;--sp:7s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">cursor — ui</span></div><div class="scr"><div class="roll">Updating Button.tsx
+Updating theme.css
+Starting dev server :5173
+<span class="r">Port 5173 is already in use</span>
+Retrying on :5174
+Updating Button.tsx
+Updating Button.tsx
+Updating theme.css
+Starting dev server :5173
+<span class="r">Port 5173 is already in use</span>
+Retrying on :5174
+Updating Button.tsx
+</div></div></div>
+    <div class="mt" style="left:840px;top:650px;--r:2.8deg;--d:840;--sp:6.5s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">codex — api</span></div><div class="scr"><div class="roll">› npm test -- api
+  <span class="g">PASS api/orders.test.ts</span>
+  <span class="r">FAIL api/cart.test.ts</span>
+› Reading src/cart.ts
+› Applying patch (2 hunks)
+› npm test -- api
+› npm test -- api
+  <span class="g">PASS api/orders.test.ts</span>
+  <span class="r">FAIL api/cart.test.ts</span>
+› Reading src/cart.ts
+› Applying patch (2 hunks)
+› npm test -- api
+</div></div></div>
+    <div class="mt hot" style="left:1500px;top:690px;--r:1.2deg;--d:950;--sp:6s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">claude — cart</span></div><div class="scr"><div class="roll">● Editing src/cart.ts
+  <span class="r">└ file changed on disk</span>
+● git stash
+● git checkout feature/cart
+  <span class="r">error: would be overwritten</span>
+● Editing src/cart.ts
+● Editing src/cart.ts
+  <span class="r">└ file changed on disk</span>
+● git stash
+● git checkout feature/cart
+  <span class="r">error: would be overwritten</span>
+● Editing src/cart.ts
+</div></div></div>
+    <div class="mt" style="left:1120px;top:226px;--r:-0.8deg;--d:1040;--sp:9s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">qwen — i18n</span></div><div class="scr"><div class="roll">→ Extracting strings
+→ 214 keys found
+→ Writing locales/de.json
+→ Writing locales/fr.json
+→ Writing locales/ja.json
+→ Done? (y/n)
+→ Extracting strings
+→ 214 keys found
+→ Writing locales/de.json
+→ Writing locales/fr.json
+→ Writing locales/ja.json
+→ Done? (y/n)
+</div></div></div>
+    <div class="mt" style="left:1360px;top:420px;--r:3.5deg;--d:1120;--sp:10s"><div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">claude — ???</span></div><div class="scr"><div class="roll"><span class="w">● Waiting for your input…</span>
+
+<span class="w">● Waiting for your input…</span>
+
+
+<span class="w">● Waiting for your input…</span>
+
+<span class="w">● Waiting for your input…</span>
+
+
+</div></div></div>
+    <div class="conflict" style="left:930px;top:560px;--r:-2deg;--d:2100"><b>CONFLICT</b> (content): Merge conflict in src/cart.ts</div>
+    <div class="conflict" style="left:1290px;top:930px;--r:1.5deg;--d:2700"><b>error:</b> your local changes would be overwritten</div>
+    <div class="sticky" style="left:1570px;top:196px;--r:5deg;--d:3200"><x-en>which tab is fixing checkout??</x-en><x-zh>到底哪个窗口在修结账？？</x-zh></div>
+    <div class="bill" style="left:880px;top:946px;--d:3600"><span class="lbl"><x-en>Token bill</x-en><x-zh>Token 账单</x-zh></span><span class="v">$<span data-count="347.90" data-dec="2" data-count-from="84" data-count-delay="3700" data-count-dur="3600">347.90</span></span><span class="up">▲</span></div>
+  </div>
+  <div class="copy">
+    <div class="eyebrow red a-rise" style="--d:100"><x-en>Then we got clever</x-en><x-zh>后来我们学聪明了</x-zh></div>
+    <h2 class="h1 a-rise" style="--d:250"><x-en>So we opened<br>more terminals.</x-en><x-zh>于是我们<br>开了更多终端。</x-zh></h2>
+    <ul class="pains">
+      <li class="a-left" style="--d:1500"><span class="x"><svg class="ic"><use href="#i-x"/></svg></span><x-en>Lost track of which window does what</x-en><x-zh>分不清哪个窗口在干什么</x-zh></li>
+      <li class="a-left" style="--d:1850"><span class="x"><svg class="ic"><use href="#i-x"/></svg></span><x-en>Agents overwrite each other's files</x-en><x-zh>多个 Agent 互相覆盖文件</x-zh></li>
+      <li class="a-left" style="--d:2200"><span class="x"><svg class="ic"><use href="#i-x"/></svg></span><x-en>Chained to the desk to check progress</x-en><x-zh>想看进度，就得守在电脑前</x-zh></li>
+      <li class="a-left" style="--d:2550"><span class="x"><svg class="ic"><use href="#i-x"/></svg></span><x-en>Every task burns the priciest model</x-en><x-zh>每个任务都在烧最贵的模型</x-zh></li>
+    </ul>
+  </div>
+  <aside class="notes">
+    <x-en>So we got clever and ran several agents at once. Productivity jumped, for about two days. Then the chaos arrived: lost windows, agents overwriting each other's files, being stuck at the desk, and a growing token bill.</x-en>
+    <x-zh>后来我们学聪明了，同时开好几个 Agent。效率确实起飞，大概持续了两天。然后混乱来了：窗口找不到、Agent 互相覆盖文件、离不开电脑、token 账单越来越吓人。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 4 · REVEAL -->
+<section class="slide s-reveal" data-chapter="meet" data-hook="reveal">
+  <canvas data-particles></canvas>
+  <div class="logo-wrap reveal-logo" data-logo-target>
+    <div class="logo-obj"></div><div class="logo-bloom"></div><div class="logo-core"></div>
+  </div>
+  <div class="copy">
+    <h2 class="h2"><span class="a-rise" style="--d:2100;display:block"><x-en>What if your agents worked like a team,</x-en><x-zh>如果 Agent 能像团队一样协作，</x-zh></span><span class="l2 a-rise" style="--d:2700"><x-en>and <span class="lime">you ran the tower?</span></x-en><x-zh>而<span class="lime">你坐镇控制塔</span>呢？</x-zh></span></h2>
+    <div class="meet a-fade" style="--d:3700"><span class="dot-live"></span><x-en>Meet <b>Agent Tower</b></x-en><x-zh>认识一下 <b>Agent Tower</b></x-zh></div>
+  </div>
+  <aside class="notes">
+    <x-en>What if all those agents worked like a real team, and you sat in the control tower? That's Agent Tower.</x-en>
+    <x-zh>如果这些 Agent 能像一支真正的团队一样协作，而你坐在控制塔里指挥呢？这就是 Agent Tower。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 5 · BOARD -->
+<section class="slide s-board" data-chapter="basics" data-hook="board">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>One board</x-en><x-zh>一个看板</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Every agent.<br>Every task.<br>One screen.</x-en><x-zh>所有 Agent，<br>所有任务，<br>一屏掌握。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>Create a task, pick an agent, press Start. Output, progress and code changes stream in live. When the agent finishes, the task moves to <b>Review</b>, and you decide what ships.</x-en><x-zh>创建任务，选一个 Agent，点开始。输出、进度和代码改动实时可见。Agent 完成后，任务自动进入<b>待审查</b>，合不合并由你决定。</x-zh></p>
+  </div>
+  <div class="app a-right" style="--d:300">
+    <div class="app-side">
+      <div class="app-brand"><span class="mark"></span><span class="wm">agent<span class="hy">-</span>tower</span><span class="proj">/ <x-en>All Projects</x-en><x-zh>全部项目</x-zh></span></div>
+      <div class="app-nav"><svg class="ic"><use href="#i-pen"/></svg><x-en>New Task</x-en><x-zh>新建任务</x-zh></div>
+      <div class="app-nav"><svg class="ic"><use href="#i-search"/></svg><x-en>Search</x-en><x-zh>搜索</x-zh></div>
+      <div class="app-nav"><svg class="ic"><use href="#i-chat"/></svg><x-en>Conversation</x-en><x-zh>对话</x-zh></div>
+      <div class="grp">
+        <div class="grp-h review"><span><x-en>Review</x-en><x-zh>待审查</x-zh></span><span class="n"><span class="swap-out" style="--d:6300">2</span><span class="swap-in" style="--d:6300">3</span></span></div>
+        <div class="row arrive" style="--d:6300"><span class="st rev"></span><span class="tt"><x-en>Add CSV export to reports</x-en><x-zh>报表页增加 CSV 导出</x-zh></span><span class="unread"></span></div>
+        <div class="row"><span class="st rev"></span><span class="tt"><x-en>Translate docs to Japanese</x-en><x-zh>文档翻译成日文</x-zh></span><span class="ago">4m</span></div>
+        <div class="row"><span class="st rev"></span><span class="tt"><x-en>Rate-limit the public API</x-en><x-zh>公开 API 增加限流</x-zh></span><span class="ago">12m</span></div>
+      </div>
+      <div class="grp">
+        <div class="grp-h"><span><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="n"><span class="swap-out" style="--d:6300">4</span><span class="swap-in" style="--d:6300">3</span></span></div>
+        <div class="row sel leave" style="--d:6100"><span class="st run"></span><span class="tt"><x-en>Add CSV export to reports</x-en><x-zh>报表页增加 CSV 导出</x-zh></span><svg class="agi"><use href="#ag-codex"/></svg></div>
+        <div class="row"><span class="st run"></span><span class="tt"><x-en>Fix flaky checkout test</x-en><x-zh>修复不稳定的结账测试</x-zh></span><svg class="agi"><use href="#ag-claude"/></svg></div>
+        <div class="row"><span class="st run"></span><span class="tt"><x-en>Dark mode for settings</x-en><x-zh>设置页支持深色模式</x-zh></span><svg class="agi"><use href="#ag-gemini"/></svg></div>
+        <div class="row"><span class="st run"></span><span class="tt"><x-en>Upgrade to Vite 7</x-en><x-zh>升级到 Vite 7</x-zh></span><svg class="agi"><use href="#ag-cursor"/></svg></div>
+      </div>
+      <div class="grp">
+        <div class="grp-h"><span><x-en>Pending</x-en><x-zh>待处理</x-zh></span><span class="n">3</span></div>
+        <div class="row"><span class="st pend"></span><span class="tt"><x-en>Weekly usage report</x-en><x-zh>每周用量报告</x-zh></span></div>
+        <div class="row"><span class="st pend"></span><span class="tt"><x-en>Audit npm dependencies</x-en><x-zh>审计 npm 依赖</x-zh></span></div>
+      </div>
+      <div class="grp">
+        <div class="grp-h"><span><x-en>Done</x-en><x-zh>已完成</x-zh></span><span class="n">27</span></div>
+      </div>
+    </div>
+    <div class="app-main">
+      <div class="app-head">
+        <div class="crumb"><span class="pdot"></span>shop-web <span>/</span> <span class="br">at/7f3a2c91</span></div>
+        <div class="app-title"><h4><x-en>Add CSV export to reports</x-en><x-zh>报表页增加 CSV 导出</x-zh></h4>
+          <span class="pill"><span class="s-run swap-out" style="--d:6000"><i></i><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="s-rev swap-in" style="--d:6000"><i></i><x-en>Review</x-en><x-zh>待审查</x-zh></span></span></div>
+      </div>
+      <div class="log">
+        <p class="a-rise-sm" style="--d:1200"><x-en>I'll look at how the reports page loads its data, then add a streaming CSV endpoint and an Export button.</x-en><x-zh>我先看看报表页如何加载数据，然后加一个流式 CSV 接口和导出按钮。</x-zh></p>
+        <div class="tools a-rise-sm" style="--d:2000"><svg class="ic chev"><use href="#i-chev-r"/></svg><b><x-en>Tool calls</x-en><x-zh>工具调用</x-zh></b><span class="cnt">4</span>Read reports/api.ts · Read ReportsPage.tsx · Search "toCsv"</div>
+        <p class="a-rise-sm" style="--d:2900"><x-en>Added <code>GET /reports/export.csv</code>, which streams rows in chunks, plus an Export button. Writing tests now.</x-en><x-zh>新增分块流式输出的 <code>GET /reports/export.csv</code>，并加上导出按钮。正在写测试。</x-zh></p>
+        <div class="tools a-rise-sm" style="--d:3800"><svg class="ic chev"><use href="#i-chev-r"/></svg><b><x-en>Tool calls</x-en><x-zh>工具调用</x-zh></b><span class="cnt">3</span>Edit api.ts · Edit ReportsPage.tsx · Run npm test</div>
+        <div class="ok-line a-rise-sm" style="--d:5000"><svg class="ic"><use href="#i-check"/></svg><x-en>48 tests passed. Ready for your review.</x-en><x-zh>48 个测试全部通过，可以审查了。</x-zh></div>
+      </div>
+      <div class="composer">
+        <div class="ph"><x-en>Message Agent…</x-en><x-zh>给 Agent 发消息…</x-zh></div>
+        <div class="bar"><svg class="ic"><use href="#i-clip"/></svg><span class="sp"></span><span class="agent"><svg class="agi"><use href="#ag-codex"/></svg>Codex</span><span>18.9K / 7%</span><span class="pill" style="height:30px"><span class="stop swap-out" style="--d:6000;padding:0;height:30px"><i></i></span><span class="send swap-in" style="--d:6000;padding:0;height:30px"><svg class="ic"><use href="#i-arrow-up"/></svg></span></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="agents-band a-fade" style="--d:900">
+    <span class="lbl"><x-en>Works with</x-en><x-zh>支持</x-zh></span>
+    <span class="ag"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code</span>
+    <span class="ag"><svg class="agi"><use href="#ag-codex"/></svg>Codex</span>
+    <span class="ag"><svg class="agi"><use href="#ag-gemini"/></svg>Gemini CLI</span>
+    <span class="ag"><svg class="agi"><use href="#ag-cursor"/></svg>Cursor Agent</span>
+    <span class="ag"><svg class="agi"><use href="#ag-qwen"/></svg>Qwen Code</span>
+    <span class="ag"><svg class="agi"><use href="#ag-kiro"/></svg>Kiro CLI</span>
+    <span class="ag"><svg class="agi"><use href="#ag-opencode"/></svg>OpenCode</span>
+    <span class="ag"><svg class="agi"><use href="#ag-pi"/></svg>Pi</span>
+    <span class="ag"><svg class="agi"><use href="#ag-grok"/></svg>Grok Build</span>
+    <span class="ag"><svg class="agi"><use href="#ag-deepseek"/></svg>DeepSeek</span>
+    <span class="ag mono-ag"><span class="glyph">M</span>Minion Code</span>
+  </div>
+  <aside class="notes">
+    <x-en>Here's the main screen: every project, task and agent in one place. Create a task, choose an agent, press Start. You can follow the agent's thinking and the files it touches, and when it's done the task moves to Review by itself.</x-en>
+    <x-zh>这是主界面：所有项目、任务和 Agent 都在一个地方。创建任务、选择 Agent、点开始。你能看到 Agent 的思路和它改过的文件；完成后，任务会自己进入待审查。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 6 · ISOLATION -->
+<section class="slide s-iso" data-chapter="basics" data-hook="iso">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Isolation</x-en><x-zh>隔离</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Every task gets its own<br>copy of the code.</x-en><x-zh>每个任务，<br>都有自己的一份代码。</x-zh></h2>
+  </div>
+  <div class="side a-rise" style="--d:450">
+    <p class="lede"><x-en>Tower gives each task its own branch and folder, automatically. Agents never trip over each other. Read the diff, then merge with one click.</x-en><x-zh>Tower 自动为每个任务创建独立的分支和目录，Agent 之间互不干扰。看完 diff，一键合并。</x-zh></p>
+  </div>
+  <svg class="graph" viewBox="0 0 1920 1080">
+    <path class="main" d="M120 905 H1800"/>
+    <path class="main-glow" d="M120 905 H1800"/>
+    <path class="br" data-lane="0" style="--d:0" d="M170 905 C170 600 220 520 320 520 H1380 C1480 520 1530 600 1530 905"/>
+    <path class="br" data-lane="1" style="--d:350" d="M240 905 C240 680 290 610 390 610 H1450 C1550 610 1600 680 1600 905"/>
+    <path class="br" data-lane="2" style="--d:700" d="M310 905 C310 760 360 700 460 700 H1520 C1620 700 1670 760 1670 905"/>
+    <path class="br" data-lane="3" style="--d:1050" d="M380 905 C380 840 430 790 530 790 H1590 C1690 790 1740 840 1740 905"/>
+    <path class="br-lit" data-lane="0" style="--d:0" d="M170 905 C170 600 220 520 320 520 H1380 C1480 520 1530 600 1530 905"/>
+    <path class="br-lit" data-lane="1" style="--d:350" d="M240 905 C240 680 290 610 390 610 H1450 C1550 610 1600 680 1600 905"/>
+    <path class="br-lit" data-lane="2" style="--d:700" d="M310 905 C310 760 360 700 460 700 H1520 C1620 700 1670 760 1670 905"/>
+    <path class="br-lit" data-lane="3" style="--d:1050" d="M380 905 C380 840 430 790 530 790 H1590 C1690 790 1740 840 1740 905"/>
+  </svg>
+  <div class="comet" data-lane="0" style="--d:0"></div>
+  <div class="comet" data-lane="1" style="--d:350"></div>
+  <div class="comet" data-lane="2" style="--d:700"></div>
+  <div class="comet" data-lane="3" style="--d:1050"></div>
+  <div class="lane-lbl a-fade" style="left:340px;top:476px;--d:700"><svg class="agi"><use href="#ag-claude"/></svg><x-en>Fix flaky checkout test</x-en><x-zh>修复不稳定的结账测试</x-zh><span class="br-name">at/7f3a</span></div>
+  <div class="lane-lbl a-fade" style="left:410px;top:566px;--d:1050"><svg class="agi"><use href="#ag-codex"/></svg><x-en>Add CSV export</x-en><x-zh>增加 CSV 导出</x-zh><span class="br-name">at/91c2</span></div>
+  <div class="lane-lbl a-fade" style="left:480px;top:656px;--d:1400"><svg class="agi"><use href="#ag-gemini"/></svg><x-en>Dark mode for settings</x-en><x-zh>设置页深色模式</x-zh><span class="br-name">at/2be4</span></div>
+  <div class="lane-lbl a-fade" style="left:550px;top:746px;--d:1750"><svg class="agi"><use href="#ag-cursor"/></svg><x-en>Upgrade to Vite 7</x-en><x-zh>升级到 Vite 7</x-zh><span class="br-name">at/c80d</span></div>
+  <div class="diff" style="left:1140px;top:470px;--d:0"><span class="add">+42</span><span class="del">−17</span><span class="ok"><svg class="ic"><use href="#i-check"/></svg><x-en>reviewed</x-en><x-zh>已审查</x-zh></span></div>
+  <div class="diff" style="left:1210px;top:560px;--d:350"><span class="add">+318</span><span class="del">−24</span><span class="ok"><svg class="ic"><use href="#i-check"/></svg><x-en>reviewed</x-en><x-zh>已审查</x-zh></span></div>
+  <div class="diff" style="left:1280px;top:650px;--d:700"><span class="add">+156</span><span class="del">−61</span><span class="ok"><svg class="ic"><use href="#i-check"/></svg><x-en>reviewed</x-en><x-zh>已审查</x-zh></span></div>
+  <div class="diff" style="left:1350px;top:740px;--d:1050"><span class="add">+87</span><span class="del">−93</span><span class="ok"><svg class="ic"><use href="#i-check"/></svg><x-en>reviewed</x-en><x-zh>已审查</x-zh></span></div>
+  <div class="merge-ring" style="left:1530px;top:905px;--d:0"></div>
+  <div class="merge-ring" style="left:1600px;top:905px;--d:350"></div>
+  <div class="merge-ring" style="left:1670px;top:905px;--d:700"></div>
+  <div class="merge-ring" style="left:1740px;top:905px;--d:1050"></div>
+  <div class="main-lbl a-fade" style="--d:300"><svg class="ic"><use href="#i-branch"/></svg>main</div>
+  <div class="iso-foot a-fade" style="--d:6600"><x-en>Built on git worktree<i>·</i>setup scripts &amp; .env copied for you<i>·</i>conflicts caught before merge</x-en><x-zh>基于 git worktree<i>·</i>自动运行初始化脚本、复制 .env<i>·</i>合并前发现冲突</x-zh></div>
+  <aside class="notes">
+    <x-en>Under the hood, every task gets its own git worktree: a private copy of your project on its own branch. Several agents can work on the same repo at the same time without touching each other's files. When one finishes, you read the diff and merge it back with one click.</x-en>
+    <x-zh>底层是 git worktree：每个任务都有一份独立分支上的私有项目副本。多个 Agent 可以同时改同一个仓库，谁也碰不到谁的文件。哪个完成了，看 diff，一键合并回去。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 7 · COST -->
+<section class="slide s-cost" data-chapter="basics" data-hook="cost">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Cost control</x-en><x-zh>成本控制</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Premium models where they matter.</x-en><x-zh>贵的模型，<br>用在刀刃上。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>Choose the provider for every task, or switch in the middle of a conversation. No more waiting for one job to finish before changing settings.</x-en><x-zh>每个任务都能单独选 Provider，对话中途也能切换。再也不用等一个任务跑完才能改配置。</x-zh></p>
+  </div>
+  <div class="routes">
+    <div class="route premium a-right" style="--d:500">
+      <div class="task"><span class="k"><x-en>Plan</x-en><x-zh>规划</x-zh></span><span class="t"><x-en>Design the billing system</x-en><x-zh>设计新的计费系统</x-zh></span></div>
+      <div class="wire" style="--d:500"><i></i></div>
+      <div class="model"><svg class="agi"><use href="#ag-claude"/></svg>Claude Opus</div>
+      <div class="cost" style="--d:500"><i class="on" style="--i:0"></i><i class="on" style="--i:1"></i><i class="on" style="--i:2"></i><i class="on" style="--i:3"></i><i class="on" style="--i:4"></i></div>
+    </div>
+    <div class="route a-right" style="--d:750">
+      <div class="task"><span class="k"><x-en>Build</x-en><x-zh>实现</x-zh></span><span class="t"><x-en>Write the API and tests</x-en><x-zh>实现 API 和测试</x-zh></span></div>
+      <div class="wire" style="--d:750"><i></i></div>
+      <div class="model"><svg class="agi"><use href="#ag-codex"/></svg>Codex</div>
+      <div class="cost" style="--d:750"><i class="on" style="--i:0"></i><i class="on" style="--i:1"></i><i class="on" style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i></div>
+    </div>
+    <div class="route a-right" style="--d:1000">
+      <div class="task"><span class="k"><x-en>Translate</x-en><x-zh>翻译</x-zh></span><span class="t"><x-en>Translate the docs</x-en><x-zh>翻译产品文档</x-zh></span></div>
+      <div class="wire" style="--d:1000"><i></i></div>
+      <div class="model"><span class="glyph">M</span>MiniMax</div>
+      <div class="cost" style="--d:1000"><i class="on" style="--i:0"></i><i class="on" style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i></div>
+    </div>
+    <div class="route a-right" style="--d:1250">
+      <div class="task"><span class="k"><x-en>Chores</x-en><x-zh>杂活</x-zh></span><span class="t"><x-en>Write commit messages</x-en><x-zh>写 commit message</x-zh></span></div>
+      <div class="wire" style="--d:1250"><i></i></div>
+      <div class="model"><svg class="agi"><use href="#ag-deepseek"/></svg>DeepSeek</div>
+      <div class="cost" style="--d:1250"><i class="on" style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i></div>
+    </div>
+  </div>
+  <div class="cost-stat glass a-rise" style="--d:1700">
+    <div class="num" data-count="1130" data-count-delay="1900" data-count-dur="1800">1,130</div>
+    <div class="txt"><x-en>commit messages written automatically by a low-cost model, so the premium tokens went to the real work.</x-en><x-zh>条 commit message 由低价模型自动生成，昂贵的额度全部留给真正的工作。</x-zh><small><x-en>One real server · 5 weeks · Nov–Dec 2026</x-en><x-zh>一台真实服务器 · 5 周 · 2026 年 11–12 月</x-zh></small></div>
+  </div>
+  <aside class="notes">
+    <x-en>Not every job needs the most expensive model. Each task can use a different provider: a premium model for planning, a coding model for building, a cheap one for chores. On one real server, over five weeks, a low-cost model wrote 1,130 commit messages automatically.</x-en>
+    <x-zh>不是每件事都需要最贵的模型。每个任务都可以用不同的 Provider：规划用顶级模型，写代码用编程模型，杂活交给便宜的。在一台真实服务器上，5 周里低价模型自动写了 1,130 条 commit message。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 8 · TEAM -->
+<section class="slide s-team" data-chapter="teams" data-hook="team">
+  <div class="head">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Team mode</x-en><x-zh>团队模式</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Don't hire an agent. Hire a team.</x-en><x-zh>别只雇一个 Agent，雇一支团队。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>Each member is a separate agent with its own memory, so one long chat can't derail the rest. They share a room, @mention each other, and can even talk in private.</x-en><x-zh>每个成员都是独立的 Agent，各有各的记忆，一个成员聊跑偏，不会带偏全队。他们在同一个群里沟通、互相 @，还能私聊。</x-zh></p>
+  </div>
+  <div class="team-net">
+  <svg class="spokes" viewBox="0 0 1920 1080">
+    <path d="M690 546 C780 546 810 625 858 663"/>
+    <path d="M1230 546 C1140 546 1110 625 1062 663"/>
+    <path d="M690 866 C780 866 805 815 848 790"/>
+    <path d="M1230 866 C1140 866 1115 815 1072 790"/>
+  </svg>
+  <div class="msg-dot" style="--d:1300;offset-path:path('M690 546 C780 546 810 625 858 663')"></div>
+  <div class="msg-dot" style="--d:1900;offset-path:path('M1062 663 C1110 625 1140 546 1230 546')"></div>
+  <div class="msg-dot" style="--d:2500;offset-path:path('M1072 790 C1115 815 1140 866 1230 866')"></div>
+  <div class="msg-dot" style="--d:3300;offset-path:path('M1230 866 C1140 866 1115 815 1072 790')"></div>
+  <div class="msg-dot" style="--d:3900;offset-path:path('M1230 546 C1140 546 1110 625 1062 663')"></div>
+  <div class="msg-dot" style="--d:4500;offset-path:path('M848 790 C805 815 780 866 690 866')"></div>
+  <div class="hub-ring" style="--d:1200"></div>
+  <div class="hub a-pop" style="--d:700"><div class="in"><svg class="ic"><use href="#i-chat"/></svg><span class="t"><x-en>Team Room</x-en><x-zh>团队群聊</x-zh></span><span class="s"><x-en>shared</x-en><x-zh>共享上下文</x-zh></span></div></div>
+  <div class="team-chips a-fade" style="--d:1800">
+    <span class="chip"><svg class="ic"><use href="#i-shuffle"/></svg><x-en>Mix any agents in one team</x-en><x-zh>任意 Agent 混搭成队</x-zh></span>
+    <span class="chip"><svg class="ic"><use href="#i-check2"/></svg><x-en>Auto or confirm mode</x-en><x-zh>自动或确认模式</x-zh></span>
+    <span class="chip"><svg class="ic"><use href="#i-download"/></svg><x-en>Import and export team presets</x-en><x-zh>团队配置可导入导出</x-zh></span>
+  </div>
+  <div class="member glass a-left" style="left:230px;top:470px;--d:800">
+    <div class="av av-lead"></div>
+    <div><div class="role"><x-en>Team Lead</x-en><x-zh>负责人</x-zh></div><div class="duty"><x-en>Breaks the work down and keeps it moving</x-en><x-zh>拆解任务，推动进度</x-zh></div><div class="via"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code</div></div>
+  </div>
+  <div class="member glass a-right" style="left:1230px;top:470px;--d:950">
+    <div class="av av-dev"></div>
+    <div><div class="role"><x-en>Developer</x-en><x-zh>开发</x-zh></div><div class="duty"><x-en>Writes the code on its own branch</x-en><x-zh>在独立分支上写代码</x-zh></div><div class="via"><svg class="agi"><use href="#ag-codex"/></svg>Codex</div></div>
+  </div>
+  <div class="member glass a-left" style="left:230px;top:790px;--d:1100">
+    <div class="av av-rev"></div>
+    <div><div class="role"><x-en>Reviewer</x-en><x-zh>审查</x-zh></div><div class="duty"><x-en>Reads every diff, blocks what isn't ready</x-en><x-zh>逐行审 diff，不合格就打回</x-zh></div><div class="via"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code</div></div>
+  </div>
+  <div class="member glass a-right" style="left:1230px;top:790px;--d:1250">
+    <div class="av av-test"></div>
+    <div><div class="role"><x-en>Tester</x-en><x-zh>测试</x-zh></div><div class="duty"><x-en>Runs the real thing, reports what breaks</x-en><x-zh>实际跑一遍，报告问题</x-zh></div><div class="via"><svg class="agi"><use href="#ag-gemini"/></svg>Gemini CLI</div></div>
+  </div>
+  </div>
+  <aside class="notes">
+    <x-en>This is the part that surprises people. Instead of one agent, you set up a team: a lead, a developer, a reviewer, a tester, and each one can be a different AI. They talk in a shared room, like a team chat. Because each member keeps its own memory, one confused member can't drag the whole team off course.</x-en>
+    <x-zh>这是最让人惊喜的部分。你可以组建一支团队：负责人、开发、审查、测试，每个成员都可以是不同的 AI。他们在共享的群聊里沟通，就像真实团队一样。因为每个成员有自己的记忆，一个成员糊涂了，也不会带偏全队。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 9 · TEAM ROOM -->
+<section class="slide s-room" data-chapter="teams" data-hook="room">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Team mode, live</x-en><x-zh>团队模式实况</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>They catch<br>the bug<br>before you do.</x-en><x-zh>Bug，<br>他们自己<br>就抓住了。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>The tester found it. The developer fixed it. The reviewer signed off. You read one summary.</x-en><x-zh>测试发现问题，开发修复，审查签字通过。你只需要看一条总结。</x-zh></p>
+  </div>
+  <div class="stat48 glass a-rise" style="--d:700">
+    <div class="num">48<small>h</small></div>
+    <div class="txt"><x-en>of non-stop teamwork on a complex task, in the author's own testing</x-en><x-zh>连续协作，攻克复杂任务（作者实测）</x-zh></div>
+  </div>
+  <div class="app a-right" style="--d:300">
+    <div class="room-head">
+      <div class="crumb"><span class="pdot"></span>shop-web <span>/</span> <span class="br">at/team/91c2</span></div>
+      <div class="app-title"><h4><x-en>Add CSV export to reports</x-en><x-zh>报表页增加 CSV 导出</x-zh></h4>
+        <span class="pill"><span class="s-run swap-out" style="--d:11400"><i></i><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="s-rev swap-in" style="--d:11400"><i></i><x-en>Review</x-en><x-zh>待审查</x-zh></span></span></div>
+    </div>
+    <div class="room-feed">
+      <div class="rm me" style="--d:700"><div class="av you"><x-en>YOU</x-en><x-zh>我</x-zh></div><div class="b"><div class="meta"><span class="nm"><x-en>You</x-en><x-zh>我</x-zh></span><span>09:40</span></div><div class="bub"><x-en>Add CSV export to the reports page. It has to handle 100k rows.</x-en><x-zh>给报表页加 CSV 导出，十万行数据也要扛得住。</x-zh></div></div></div>
+      <div class="rm" style="--d:1900"><div class="av av-lead"></div><div class="b"><div class="meta"><span class="nm"><x-en>Team Lead</x-en><x-zh>负责人</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code</span><span>09:41</span></div><div class="bub"><x-en>Plan: ① streaming export endpoint ② Export button ③ tests. <span class="at">@Developer</span> take ① and ②. <span class="at">@Tester</span> verify with 100k rows. <span class="at">@Reviewer</span> review once it's green.</x-en><x-zh>计划：① 流式导出接口 ② 导出按钮 ③ 测试。<span class="at">@开发</span> 负责 ①②，<span class="at">@测试</span> 用十万行数据验证，<span class="at">@审查</span> 测试通过后审查。</x-zh></div></div></div>
+      <div class="rm" style="--d:3400"><div class="av av-dev"></div><div class="b"><div class="meta"><span class="nm"><x-en>Developer</x-en><x-zh>开发</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-codex"/></svg>Codex</span><span>09:58</span></div><div class="bub"><x-en>Done on my branch: endpoint and button. Unit tests pass.</x-en><x-zh>已在我的分支完成接口和按钮，单元测试通过。</x-zh></div></div></div>
+      <div class="rm" style="--d:4900"><div class="av av-test"></div><div class="b"><div class="meta"><span class="nm"><x-en>Tester</x-en><x-zh>测试</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-gemini"/></svg>Gemini CLI</span><span>10:06</span><span class="tag fail"><svg class="ic"><use href="#i-x"/></svg>E2E FAILED</span></div><div class="bub"><x-en>Exporting 100k rows times out after 30 s. <span class="at">@Developer</span></x-en><x-zh>导出十万行时 30 秒超时。<span class="at">@开发</span></x-zh></div></div></div>
+      <div class="rm" style="--d:6400"><div class="av av-dev"></div><div class="b"><div class="meta"><span class="nm"><x-en>Developer</x-en><x-zh>开发</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-codex"/></svg>Codex</span><span>10:19</span></div><div class="bub"><x-en>Fixed. Rows now stream in chunks: 100k rows export in 2.1 s.</x-en><x-zh>已修复。改为分块流式输出，十万行导出只需 2.1 秒。</x-zh></div></div></div>
+      <div class="rm" style="--d:7800"><div class="av av-test"></div><div class="b"><div class="meta"><span class="nm"><x-en>Tester</x-en><x-zh>测试</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-gemini"/></svg>Gemini CLI</span><span>10:24</span><span class="tag pass"><svg class="ic"><use href="#i-check"/></svg>E2E PASSED</span></div><div class="bub"><x-en>100k rows in 2.1 s, and the file opens cleanly in Excel.</x-en><x-zh>十万行 2.1 秒，Excel 正常打开。</x-zh></div></div></div>
+      <div class="rm" style="--d:9200"><div class="av av-rev"></div><div class="b"><div class="meta"><span class="nm"><x-en>Reviewer</x-en><x-zh>审查</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code</span><span>10:31</span><span class="tag pass"><svg class="ic"><use href="#i-check"/></svg>PASS</span></div><div class="bub"><x-en>Clean code, covered by tests, no regressions.</x-en><x-zh>代码干净，测试覆盖，无回归。</x-zh></div></div></div>
+      <div class="rm" style="--d:10600"><div class="av av-lead"></div><div class="b"><div class="meta"><span class="nm"><x-en>Team Lead</x-en><x-zh>负责人</x-zh></span><span class="mdl"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code</span><span>10:32</span></div><div class="bub"><x-en>All green. Moving the task to Review.</x-en><x-zh>全部通过，任务转入待审查。</x-zh></div></div></div>
+    </div>
+    <div class="active-work"><span class="spin"></span><x-en><b>Team Lead</b> is writing the summary…</x-en><x-zh><b>负责人</b>正在写总结…</x-zh></div>
+    <div class="composer"><div class="ph"><x-en>Message the team room…</x-en><x-zh>在团队群里发消息…</x-zh></div><div class="bar"><svg class="ic"><use href="#i-clip"/></svg><svg class="ic"><use href="#i-at"/></svg><span class="sp"></span></div></div>
+  </div>
+  <aside class="notes">
+    <x-en>Here's a typical run. You post one message. The lead makes a plan and hands out work. The tester catches a timeout at 100,000 rows, the developer fixes it, the reviewer signs off, and the task moves to Review. In the author's own testing, a team kept working like this for 48 hours straight.</x-en>
+    <x-zh>这是一个典型流程。你只发一条消息。负责人制定计划并分配工作。测试发现十万行导出会超时，开发修复，审查签字，任务进入待审查。作者实测，一支团队曾这样连续协作 48 小时。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 10 · MANAGER -->
+<section class="slide s-mgr" data-chapter="teams" data-hook="mgr">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Agents managing agents</x-en><x-zh>Agent 管理 Agent</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Your agent can be the manager, too.</x-en><x-zh>你的 Agent，<br>也能当经理。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>With 37 built-in tools, an agent can create tasks, brief other agents, start them, read their diffs and merge their work. A shared handoff note keeps every human and AI on the same page.</x-en><x-zh>借助 37 个内置工具，Agent 可以创建任务、给其他 Agent 写说明、启动它们、查看 diff、合并成果。共享的交接笔记，让每个人和每个 AI 都在同一页上。</x-zh></p>
+  </div>
+  <div class="mgr-stats a-rise" style="--d:900">
+    <span class="cap"><x-en>One real server · 5 weeks</x-en><x-zh>一台真实服务器 · 5 周</x-zh></span>
+    <div><div class="st-n lime" data-count="52" data-count-delay="1000">52</div><div class="st-l"><x-en>subtasks run by agents</x-en><x-zh>个子任务，由 Agent 完成</x-zh></div></div>
+    <div><div class="st-n" data-count="12" data-count-delay="1100">12</div><div class="st-l"><x-en>of them in a single redesign</x-en><x-zh>来自同一次重构</x-zh></div></div>
+    <div><div class="st-n" data-count="209" data-count-delay="1200">209</div><div class="st-l"><x-en>handoff notes kept up to date</x-en><x-zh>份持续更新的交接笔记</x-zh></div></div>
+  </div>
+  <svg class="tree" viewBox="0 0 1920 1080">
+    <path style="--d:900" d="M1260 255 C1300 255 1300 202 1340 202"/>
+    <path style="--d:1050" d="M1260 255 C1300 255 1300 324 1340 324"/>
+    <path style="--d:1200" d="M1260 255 C1300 255 1300 446 1340 446"/>
+    <path style="--d:1350" d="M1260 255 C1300 255 1300 568 1340 568"/>
+  </svg>
+  <div class="coord glass a-pop" style="--d:500">
+    <div class="k"><span class="mark"></span><x-en>Coordinator agent</x-en><x-zh>协调者 Agent</x-zh></div>
+    <div class="t"><x-en>Redesign git status polling</x-en><x-zh>重构 Git 状态轮询</x-zh></div>
+    <div class="c"><svg class="ic" style="width:16px;height:16px"><use href="#i-tree"/></svg><x-en>12 subtasks</x-en><x-zh>12 个子任务</x-zh></div>
+  </div>
+  <div class="handoff a-rise" style="--d:1300">
+    <div class="hdr"><svg class="ic"><use href="#i-file"/></svg><x-en>Handoff note</x-en><x-zh>交接笔记</x-zh><span class="live"><i></i><x-en>edited by agent</x-en><x-zh>Agent 更新中</x-zh></span></div>
+    <div class="md">
+      <x-en data-type-seq data-type-delay="1900" data-type-speed="14"><div class="h1x"># Git polling redesign</div><div class="h">## Status</div><div>Steps 1–3 merged. Step 4 in review.</div><div class="h">## Decisions</div><div>- One watcher per repo, not per tab</div><div>- Push updates to the UI, no polling</div><div class="h">## Next steps</div><div>1. Review the step 4 diff</div><div>2. Re-run the full test suite</div><div>3. Measure after deploy</div></x-en>
+      <x-zh data-type-seq data-type-delay="1900" data-type-speed="24"><div class="h1x"># Git 轮询重构</div><div class="h">## 当前状态</div><div>第 1–3 步已合并，第 4 步待审查。</div><div class="h">## 关键决定</div><div>- 每个仓库一个监听器，而不是每个标签页</div><div>- 界面改为推送更新，不再轮询</div><div class="h">## 下一步</div><div>1. 审查第 4 步的 diff</div><div>2. 重新跑全量测试</div><div>3. 部署后测量效果</div></x-zh>
+    </div>
+  </div>
+  <div class="subs">
+    <div class="sub-card glass a-right" style="--d:1000"><div class="top"><span class="nm"><x-en>1 · Shared repo watcher</x-en><x-zh>1 · 共享仓库监听</x-zh></span><span class="stat-chip" data-s="m" data-seq="q:0,r:1500,v:3200,m:4300"><span class="q"><x-en>Queued</x-en><x-zh>排队</x-zh></span><span class="r"><i></i><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="v"><x-en>Review</x-en><x-zh>待审查</x-zh></span><span class="m"><svg class="ic"><use href="#i-check"/></svg><x-en>Merged</x-en><x-zh>已合并</x-zh></span></span></div><div class="bot"><svg class="agi"><use href="#ag-codex"/></svg>Codex · at/4e1b</div></div>
+    <div class="sub-card glass a-right" style="--d:1150"><div class="top"><span class="nm"><x-en>2 · Push updates, stop polling</x-en><x-zh>2 · 推送更新，取消轮询</x-zh></span><span class="stat-chip" data-s="m" data-seq="q:0,r:1800,v:3900,m:5000"><span class="q"><x-en>Queued</x-en><x-zh>排队</x-zh></span><span class="r"><i></i><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="v"><x-en>Review</x-en><x-zh>待审查</x-zh></span><span class="m"><svg class="ic"><use href="#i-check"/></svg><x-en>Merged</x-en><x-zh>已合并</x-zh></span></span></div><div class="bot"><svg class="agi"><use href="#ag-codex"/></svg>Codex · at/8c27</div></div>
+    <div class="sub-card glass a-right" style="--d:1300"><div class="top"><span class="nm"><x-en>3 · Faster review panel</x-en><x-zh>3 · 更快的审查面板</x-zh></span><span class="stat-chip" data-s="m" data-seq="q:0,r:2300,v:4700,m:5900"><span class="q"><x-en>Queued</x-en><x-zh>排队</x-zh></span><span class="r"><i></i><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="v"><x-en>Review</x-en><x-zh>待审查</x-zh></span><span class="m"><svg class="ic"><use href="#i-check"/></svg><x-en>Merged</x-en><x-zh>已合并</x-zh></span></span></div><div class="bot"><svg class="agi"><use href="#ag-claude"/></svg>Claude Code · at/67f0</div></div>
+    <div class="sub-card glass a-right" style="--d:1450"><div class="top"><span class="nm"><x-en>4 · Hardening and tests</x-en><x-zh>4 · 加固与测试</x-zh></span><span class="stat-chip" data-s="v" data-seq="q:0,r:3000,v:6200"><span class="q"><x-en>Queued</x-en><x-zh>排队</x-zh></span><span class="r"><i></i><x-en>Running</x-en><x-zh>进行中</x-zh></span><span class="v"><x-en>Review</x-en><x-zh>待审查</x-zh></span><span class="m"><svg class="ic"><use href="#i-check"/></svg><x-en>Merged</x-en><x-zh>已合并</x-zh></span></span></div><div class="bot"><svg class="agi"><use href="#ag-codex"/></svg>Codex · at/d679</div></div>
+    <div class="more a-fade" style="--d:1700"><x-en>+ 8 more subtasks</x-en><x-zh>+ 另外 8 个子任务</x-zh></div>
+  </div>
+  <aside class="notes">
+    <x-en>Agents can drive Agent Tower themselves. A coordinating agent splits a big job into subtasks, writes a brief for each, starts other agents, reviews their diffs and merges the results. On one server, a single redesign was split into 12 subtasks this way. Every task also has a handoff note, so whoever picks it up next, human or AI, knows exactly where things stand.</x-en>
+    <x-zh>Agent 自己也能操作 Agent Tower。协调者 Agent 把大任务拆成子任务、为每个子任务写说明、启动其他 Agent、审查 diff 并合并成果。在一台服务器上，一次重构就这样拆成了 12 个子任务。每个任务还有交接笔记，下一个接手的人或 AI 都能立刻知道进展。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 11 · WAKE-UPS -->
+<section class="slide s-wake" data-chapter="handsoff" data-hook="wake">
+  <div class="head">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Autonomy</x-en><x-zh>自主运行</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Agents that don't need a babysitter.</x-en><x-zh>不用人盯的 Agent。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>Long jobs run as background services. Agents go to sleep, and Tower wakes them when the job ends, when their own timer fires, or when a usage limit resets. Nobody has to type “continue”.</x-en><x-zh>长任务交给后台服务。Agent 先去睡，任务结束、自己定的闹钟响起、或用量额度重置时，Tower 会叫醒它。再也没人需要敲一句“继续”。</x-zh></p>
+  </div>
+  <div class="night a-fade" style="--d:500">
+    <div class="stars"></div>
+    <div class="track">
+      <span class="seg awake" style="left:40px;width:30px;--d:900"></span>
+      <span class="seg sleep" style="left:70px;width:270px;--d:1300"></span>
+      <span class="seg awake" style="left:340px;width:380px;--d:2700"></span>
+      <span class="seg sleep" style="left:720px;width:440px;--d:3700"></span>
+      <span class="seg awake" style="left:1160px;width:300px;--d:5100"></span>
+    </div>
+    <span class="zzz" style="left:236px;--d:1500">z z z</span>
+    <span class="zzz" style="left:960px;--d:3900">z z z</span>
+    <div class="ev lit" style="left:120px;--d:800"><div class="card" style="left:-60px;width:240px"><b><svg class="ic" style="width:16px;height:16px"><use href="#i-server"/></svg><x-en>Build</x-en><x-zh>构建</x-zh></b><x-en>Starts a 10-minute build in the background, then sleeps</x-en><x-zh>后台启动 10 分钟构建，<br>然后睡下</x-zh></div><span class="pin"><svg class="ic"><use href="#i-zap"/></svg></span><span class="time">23:40</span></div>
+    <div class="ev lit" style="left:400px;--d:2300"><div class="card" style="left:-80px;width:240px"><b><svg class="ic" style="width:16px;height:16px"><use href="#i-bell"/></svg><x-en>Woken</x-en><x-zh>被叫醒</x-zh></b><x-en>Build finished, so Tower wakes the agent and it keeps going</x-en><x-zh>构建结束，Tower 叫醒 Agent 继续干活</x-zh></div><span class="pin"><svg class="ic"><use href="#i-check"/></svg></span><span class="time">23:52</span></div>
+    <div class="ev warn" style="left:780px;--d:3500"><div class="card" style="left:-120px;width:240px"><b><svg class="ic" style="width:16px;height:16px"><use href="#i-hourglass"/></svg><x-en>Limit</x-en><x-zh>额度用完</x-zh></b><x-en>Hits the 5-hour usage limit. It resets at 07:00</x-en><x-zh>触发 5 小时用量上限，07:00 重置</x-zh></div><span class="pin"><svg class="ic"><use href="#i-moon"/></svg></span><span class="time">02:13</span></div>
+    <div class="ev lit" style="left:1220px;--d:4900"><div class="card" style="left:-140px;width:240px"><b><svg class="ic" style="width:16px;height:16px"><use href="#i-sun"/></svg><x-en>Resumed</x-en><x-zh>自动恢复</x-zh></b><x-en>Limit reset, so the agent picks up exactly where it stopped</x-en><x-zh>额度一重置，<br>Agent 从断点接着干</x-zh></div><span class="pin"><svg class="ic"><use href="#i-sun"/></svg></span><span class="time">07:00</span></div>
+    <div class="ev lit" style="left:1520px;--d:6100"><div class="card" style="left:-180px;width:240px"><b><svg class="ic" style="width:16px;height:16px"><use href="#i-check"/></svg><x-en>Done</x-en><x-zh>完成</x-zh></b><x-en>Ready for your review when you wake up</x-en><x-zh>你醒来时，已在等你审查</x-zh></div><span class="pin"><svg class="ic"><use href="#i-bell"/></svg></span><span class="time">07:26</span></div>
+    <div class="agent-dot"></div>
+  </div>
+  <div class="wake-stats a-rise" style="--d:1200">
+    <div class="big"><div class="num" data-count="670" data-count-delay="1400" data-count-dur="2000">670</div><div class="lbl"><x-en>automatic wake-ups on one server in 5 weeks</x-en><x-zh>次自动唤醒<br>一台服务器，5 周内</x-zh></div></div>
+    <div class="parts">
+      <div class="part glass"><div class="n" data-count="427" data-count-delay="1600">427</div><div class="t"><x-en>a background job finished</x-en><x-zh>后台任务结束</x-zh></div></div>
+      <div class="part glass"><div class="n" data-count="174" data-count-delay="1700">174</div><div class="t"><x-en>a timer the agent set itself</x-en><x-zh>Agent 给自己定的闹钟</x-zh></div></div>
+      <div class="part glass"><div class="n" data-count="69" data-count-delay="1800">69</div><div class="t"><x-en>a usage limit reset</x-en><x-zh>用量额度重置</x-zh></div></div>
+    </div>
+  </div>
+  <aside class="notes">
+    <x-en>This sounds small but changes everything. An agent can start a long build, go to sleep and be woken when it finishes. It can set its own alarm. And when your plan hits its usage limit at 2 a.m., Tower wakes the agent the moment the limit resets. On one server: 670 automatic wake-ups in five weeks.</x-en>
+    <x-zh>这个功能听起来不起眼，却改变了一切。Agent 可以启动一个长构建，然后去睡，构建结束时被叫醒；它也能给自己定闹钟。凌晨 2 点用量额度用完了？额度一重置，Tower 就立刻叫醒它。一台服务器，5 周，670 次自动唤醒。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 12 · MOBILE -->
+<section class="slide s-mobile" data-chapter="handsoff" data-hook="mobile">
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Anywhere</x-en><x-zh>随时随地</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Run the tower from your pocket.</x-en><x-zh>把控制塔<br>装进口袋。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>One click opens a secure tunnel, so the full dashboard works in your phone's browser. A desktop or Lark alert tells you when it's review time.</x-en><x-zh>一键开启安全隧道，手机浏览器就能打开完整控制台。该审查时，桌面通知和飞书消息会提醒你。</x-zh></p>
+    <div class="feats">
+      <div class="a-left" style="--d:800"><svg class="ic"><use href="#i-tower"/></svg><x-en>Secure tunnel in one click</x-en><x-zh>一键开启安全隧道</x-zh></div>
+      <div class="a-left" style="--d:950"><svg class="ic"><use href="#i-lock"/></svg><x-en>Access password built in</x-en><x-zh>内置访问密码</x-zh></div>
+      <div class="a-left" style="--d:1100"><svg class="ic"><use href="#i-chat"/></svg><x-en>Review and reply on the go</x-en><x-zh>随时审查，随时回复</x-zh></div>
+    </div>
+  </div>
+  <div class="phone-glow a-fade" style="--d:300"></div>
+  <div class="phone a-rise" style="--d:250">
+    <div class="screen">
+      <div class="island"></div>
+      <div class="sbar"><span>9:41</span><span class="ind"><i style="height:6px"></i><i style="height:9px"></i><i style="height:12px"></i><span class="bat"></span></span></div>
+      <div class="m-head"><span class="mark"></span><span>agent<span class="hy">-</span>tower</span><span class="lock"><svg class="ic"><use href="#i-lock"/></svg><x-en>Secure</x-en><x-zh>已加密</x-zh></span></div>
+      <div class="m-title"><b><x-en>Tasks</x-en><x-zh>任务</x-zh></b><span><x-en>3 running · 2 ready for review</x-en><x-zh>3 个进行中 · 2 个待审查</x-zh></span></div>
+      <div class="m-list">
+        <div class="m-grp rev"><span><x-en>Review</x-en><x-zh>待审查</x-zh></span><span>2</span></div>
+        <div class="m-row hl"><span class="st rev"></span><span class="tt"><x-en>Add CSV export to reports</x-en><x-zh>报表页增加 CSV 导出</x-zh></span><span class="unread"></span></div>
+        <div class="m-row"><span class="st rev"></span><span class="tt"><x-en>Translate docs to Japanese</x-en><x-zh>文档翻译成日文</x-zh></span></div>
+        <div class="m-grp"><span><x-en>Running</x-en><x-zh>进行中</x-zh></span><span>3</span></div>
+        <div class="m-row"><span class="st run"></span><span class="tt"><x-en>Fix flaky checkout test</x-en><x-zh>修复不稳定的结账测试</x-zh></span><svg class="agi"><use href="#ag-claude"/></svg></div>
+        <div class="m-row"><span class="st run"></span><span class="tt"><x-en>Dark mode for settings</x-en><x-zh>设置页支持深色模式</x-zh></span><svg class="agi"><use href="#ag-gemini"/></svg></div>
+        <div class="m-row"><span class="st run"></span><span class="tt"><x-en>Upgrade to Vite 7</x-en><x-zh>升级到 Vite 7</x-zh></span><svg class="agi"><use href="#ag-cursor"/></svg></div>
+        <div class="m-grp"><span><x-en>Pending</x-en><x-zh>待处理</x-zh></span><span>3</span></div>
+        <div class="m-row"><span class="st pend"></span><span class="tt"><x-en>Weekly usage report</x-en><x-zh>每周用量报告</x-zh></span></div>
+        <div class="m-row"><span class="st pend"></span><span class="tt"><x-en>Audit npm dependencies</x-en><x-zh>审计 npm 依赖</x-zh></span></div>
+        <div class="m-grp"><span><x-en>Done</x-en><x-zh>已完成</x-zh></span><span>27</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notif"><span class="app-ic"></span><div><div class="h">Agent Tower<span><x-en>now</x-en><x-zh>现在</x-zh></span></div><div class="m"><x-en>“Add CSV export to reports” is ready for review.</x-en><x-zh>「报表页增加 CSV 导出」已可审查。</x-zh></div></div></div>
+  <aside class="notes">
+    <x-en>Sitting at the desk staring at terminals gets old. Turn on the tunnel and the whole dashboard works on your phone. You get a notification when something is ready, and you can review and reply from the couch.</x-en>
+    <x-zh>一直坐在电脑前盯着终端太累了。打开隧道，整个控制台都能在手机上用。有任务完成会收到通知，躺在沙发上就能审查和回复。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 13 · LANGUAGE -->
+<section class="slide s-lang" data-chapter="handsoff" data-hook="lang">
+  <div class="head">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Language</x-en><x-zh>语言</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Think in your language. Ship in any.</x-en><x-zh>用母语思考，用任何语言交付。</x-zh></h2>
+    <p class="lede a-rise" style="--d:450"><x-en>Write in the language you think in. Agents receive clean English, and their replies come back in yours. Code, paths and links are never touched.</x-en><x-zh>用你最顺手的语言写需求，Agent 收到的是地道英文，回复再译回你的语言。代码、路径、链接一字不改。</x-zh></p>
+  </div>
+  <div class="flow">
+    <div class="fcol a-rise" style="--d:700">
+      <div class="lbl"><x-en>You write</x-en><x-zh>你写的</x-zh><span class="tagl">中文</span></div>
+      <div class="ubub">给报表页加 CSV 导出，十万行也要快。</div>
+    </div>
+    <div class="farrow a-fade" style="--d:1300"><svg class="ic"><use href="#i-arrow-r"/></svg></div>
+    <div class="fcol a-rise" style="--d:1400">
+      <div class="lbl"><x-en>Agent receives</x-en><x-zh>Agent 收到的</x-zh><span class="tagl">EN</span></div>
+      <div class="ebox"><span data-type data-type-delay="1900" data-type-speed="22">Add CSV export to the reports page. It must stay fast at 100k rows.</span></div>
+    </div>
+    <div class="farrow a-fade" style="--d:2600"><svg class="ic"><use href="#i-arrow-r"/></svg></div>
+    <div class="fcol a-rise" style="--d:2600">
+      <div class="lbl"><x-en>You read</x-en><x-zh>你看到的</x-zh><span class="tagl">中文</span></div>
+      <div class="abox">
+        <div class="who"><svg class="agi"><use href="#ag-codex"/></svg>Codex<span class="tr"><svg class="ic"><use href="#i-eye"/></svg><x-en>Original</x-en><x-zh>原文</x-zh></span></div>
+        <div class="para"><div class="en">Done. Rows now stream in chunks, so 100k rows export in 2.1 s. See <code>api/export.ts</code>.</div><div class="zh">完成。数据改为分块流式输出，十万行导出只需 2.1 秒。详见 <code>api/export.ts</code>。</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="lang-foot a-fade" style="--d:4300">
+    <span class="chip"><svg class="ic"><use href="#i-code"/></svg><x-en>Code, paths and links stay as they are</x-en><x-zh>代码、路径、链接保持原样</x-zh></span>
+    <span class="chip"><svg class="ic"><use href="#i-eye"/></svg><x-en>Original one tap away</x-en><x-zh>原文随时可看</x-zh></span>
+    <span class="chip"><svg class="ic"><use href="#i-toggle"/></svg><x-en>Off by default · your own translation model</x-en><x-zh>默认关闭 · 使用你配置的翻译模型</x-zh></span>
+  </div>
+  <aside class="notes">
+    <x-en>Many of us don't think in English. Turn on translation and you can write in your own language. The agent receives clean English, and its replies are shown in yours, while code, file paths and links stay exactly as they are.</x-en>
+    <x-zh>很多人并不用英文思考。打开语言转换，你可以用母语写需求；Agent 收到的是地道英文，它的回复再显示成你的语言，代码、文件路径和链接保持原样。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 14 · WALL -->
+<section class="slide s-wall" data-chapter="everything" data-hook="wall">
+  <div class="head">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>And the rest</x-en><x-zh>还有更多</x-zh></div>
+    <h2 class="h2 grad a-rise" style="--d:250"><x-en>Everything a tower needs.</x-en><x-zh>控制塔该有的，全都有。</x-zh></h2>
+  </div>
+  <div class="wall">
+    <div class="tile glass" style="--d:400"><svg class="ic"><use href="#i-terminal"/></svg><div class="tt"><x-en>Real terminals</x-en><x-zh>真·终端</x-zh></div><div class="ss"><x-en>Full shells right in the browser</x-en><x-zh>浏览器里的完整终端</x-zh></div></div>
+    <div class="tile glass" style="--d:480"><svg class="ic"><use href="#i-code"/></svg><div class="tt"><x-en>Code editor</x-en><x-zh>代码编辑器</x-zh></div><div class="ss"><x-en>Browse and edit files with Monaco</x-en><x-zh>用 Monaco 浏览和编辑文件</x-zh></div></div>
+    <div class="tile glass" style="--d:560"><svg class="ic"><use href="#i-merge"/></svg><div class="tt"><x-en>Diff &amp; merge</x-en><x-zh>Diff 与合并</x-zh></div><div class="ss"><x-en>Line-by-line review, one-click merge</x-en><x-zh>逐行审查，一键合并</x-zh></div></div>
+    <div class="tile glass" style="--d:640"><svg class="ic"><use href="#i-globe"/></svg><div class="tt"><x-en>Live preview</x-en><x-zh>实时预览</x-zh></div><div class="ss"><x-en>Open an agent's localhost from anywhere</x-en><x-zh>随处打开 Agent 的 localhost</x-zh></div></div>
+    <div class="tile glass" style="--d:520"><svg class="ic"><use href="#i-server"/></svg><div class="tt"><x-en>Background services</x-en><x-zh>后台服务</x-zh></div><div class="ss"><x-en>Dev servers and long builds, managed</x-en><x-zh>托管开发服务器和长构建</x-zh></div></div>
+    <div class="tile glass" style="--d:600"><svg class="ic"><use href="#i-shield"/></svg><div class="tt"><x-en>Permission modes</x-en><x-zh>权限模式</x-zh></div><div class="ss"><x-en>Ask · Sandbox · Full access</x-en><x-zh>询问 · 沙箱 · 完全访问</x-zh></div></div>
+    <div class="tile glass" style="--d:680"><svg class="ic"><use href="#i-moon"/></svg><div class="tt"><x-en>Auto-hibernate</x-en><x-zh>自动休眠</x-zh></div><div class="ss"><x-en>Idle workspaces sleep, wake on demand</x-en><x-zh>闲置工作区休眠，按需唤醒</x-zh></div></div>
+    <div class="tile glass" style="--d:760"><svg class="ic"><use href="#i-image"/></svg><div class="tt"><x-en>Rich messages</x-en><x-zh>富消息</x-zh></div><div class="ss"><x-en>Images, files and Mermaid diagrams</x-en><x-zh>图片、文件、Mermaid 图表</x-zh></div></div>
+    <div class="tile glass" style="--d:640"><svg class="ic"><use href="#i-slash"/></svg><div class="tt"><x-en>Slash commands</x-en><x-zh>斜杠命令</x-zh></div><div class="ss"><x-en>Every agent command, one / away</x-en><x-zh>所有命令，一个 / 搞定</x-zh></div></div>
+    <div class="tile glass" style="--d:720"><svg class="ic"><use href="#i-tree"/></svg><div class="tt"><x-en>Nested subtasks</x-en><x-zh>嵌套子任务</x-zh></div><div class="ss"><x-en>Three levels, each on its own branch</x-en><x-zh>三层结构，各自独立分支</x-zh></div></div>
+    <div class="tile glass" style="--d:800"><svg class="ic"><use href="#i-monitor"/></svg><div class="tt"><x-en>Desktop · Docker · npm</x-en><x-zh>桌面 · Docker · npm</x-zh></div><div class="ss"><x-en>Run it the way you like</x-en><x-zh>想怎么跑都行</x-zh></div></div>
+    <div class="tile glass" style="--d:880"><svg class="ic"><use href="#i-folder"/></svg><div class="tt"><x-en>Any folder</x-en><x-zh>任意文件夹</x-zh></div><div class="ss"><x-en>Git repos or plain directories</x-en><x-zh>Git 仓库或普通目录都行</x-zh></div></div>
+  </div>
+  <aside class="notes">
+    <x-en>And there's a lot more: real terminals, a code editor, diff review, live previews of what the agent built, background services, permission modes, auto-hibernate, rich messages, slash commands and nested subtasks. Run it as a desktop app, in Docker, or straight from npm.</x-en>
+    <x-zh>还有很多：真终端、代码编辑器、diff 审查、Agent 成果的实时预览、后台服务、权限模式、自动休眠、富消息、斜杠命令和嵌套子任务。可以用桌面端、Docker，或直接 npm 安装运行。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 15 · PROOF -->
+<section class="slide s-proof" data-chapter="proof" data-hook="proof">
+  <div class="head">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>Proof</x-en><x-zh>实证</x-zh></div>
+    <h2 class="h2 a-rise" style="--d:250"><x-en><span class="grad">Agent Tower is built with</span> <span class="tw">Agent Tower.</span></x-en><x-zh><span class="grad">Agent Tower，是用</span> <span class="tw">Agent Tower</span> <span class="grad">造出来的。</span></x-zh></h2>
+  </div>
+  <div class="proof-grp a-rise" style="top:390px;--d:500">
+    <div class="cap"><x-en>The codebase · 10 months</x-en><x-zh>代码库 · 10 个月</x-zh></div>
+    <div class="proof-row">
+      <div class="pnum glass"><div class="n" ><span data-count="589" data-count-delay="700">589</span></div><div class="l"><x-en>commits</x-en><x-zh>次提交</x-zh></div></div>
+      <div class="pnum glass"><div class="n"><span data-count="131" data-count-delay="780">131</span><small>K</small></div><div class="l"><x-en>lines of product code</x-en><x-zh>行产品代码</x-zh></div></div>
+      <div class="pnum glass"><div class="n"><span data-count="84" data-count-delay="860">84</span><small>K</small></div><div class="l"><x-en>lines of tests</x-en><x-zh>行测试代码</x-zh></div></div>
+      <div class="pnum glass hl"><div class="n"><span data-count="37" data-count-delay="940">37</span></div><div class="l"><x-en>tools agents can call</x-en><x-zh>个 Agent 可调用的工具</x-zh></div></div>
+    </div>
+  </div>
+  <div class="proof-grp a-rise" style="top:660px;--d:800">
+    <div class="cap"><x-en>One self-hosted server · 5 weeks</x-en><x-zh>一台自托管服务器 · 5 周</x-zh></div>
+    <div class="proof-row">
+      <div class="pnum glass"><div class="n"><span data-count="223" data-count-delay="1000">223</span></div><div class="l"><x-en>tasks</x-en><x-zh>个任务</x-zh></div></div>
+      <div class="pnum glass"><div class="n"><span data-count="291" data-count-delay="1080">291</span></div><div class="l"><x-en>agent sessions</x-en><x-zh>次 Agent 会话</x-zh></div></div>
+      <div class="pnum glass"><div class="n"><span data-count="2220" data-count-delay="1160">2,220</span></div><div class="l"><x-en>messages to agents</x-en><x-zh>条发给 Agent 的消息</x-zh></div></div>
+      <div class="pnum glass hl"><div class="n"><span data-count="670" data-count-delay="1240">670</span></div><div class="l"><x-en>self wake-ups</x-en><x-zh>次自动唤醒</x-zh></div></div>
+    </div>
+  </div>
+  <div class="meta-line a-fade" style="--d:2000"><span class="dot-live"></span><x-en>This presentation was researched, written and built by an AI agent, inside an Agent Tower task.</x-en><x-zh>这份演示文稿，从调研、写作到制作，都由一个 AI Agent 在 Agent Tower 的任务里完成。</x-zh></div>
+  <aside class="notes">
+    <x-en>The best proof: Agent Tower is built with Agent Tower. 589 commits in ten months, with two lines of tests for every three lines of product code. On one server alone, in five weeks: 223 tasks, 291 agent sessions and 670 automatic wake-ups. Even this presentation was made by an agent inside an Agent Tower task.</x-en>
+    <x-zh>最好的证明：Agent Tower 是用 Agent Tower 自己造出来的。十个月 589 次提交，每三行产品代码就配两行测试。仅一台服务器 5 周内：223 个任务、291 次 Agent 会话、670 次自动唤醒。就连这份演示文稿，也是一个 Agent 在 Agent Tower 的任务里完成的。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 16 · THE NEW WAY -->
+<section class="slide s-way" data-chapter="yourturn" data-hook="way">
+  <div class="head">
+    <div class="eyebrow a-rise" style="--d:100"><x-en>A new way to work</x-en><x-zh>新的工作方式</x-zh></div>
+    <h2 class="h1 grad a-rise" style="--d:250"><x-en>You don't have to be<br>the typist anymore.</x-en><x-zh>你不必再当<br>那个打字员。</x-zh></h2>
+  </div>
+  <div class="steps-line"></div>
+  <div class="steps">
+    <div class="step a-rise" style="--d:700"><div class="num">01</div><div class="tt"><x-en>Write tasks,<br>not prompts</x-en><x-zh>写任务，<br>而不是写提示词</x-zh></div><div class="ss"><x-en>Drop every idea on the board.</x-en><x-zh>把每个想法都丢上看板。</x-zh></div></div>
+    <div class="step a-rise" style="--d:1000"><div class="num">02</div><div class="tt"><x-en>Run them<br>side by side</x-en><x-zh>让它们<br>并行运行</x-zh></div><div class="ss"><x-en>Each on its own branch, on the right model.</x-en><x-zh>各自独立分支，各用合适的模型。</x-zh></div></div>
+    <div class="step a-rise" style="--d:1300"><div class="num">03</div><div class="tt"><x-en>Let agents<br>team up</x-en><x-zh>让 Agent<br>组队协作</x-zh></div><div class="ss"><x-en>Plan, build, review, test, hand off.</x-en><x-zh>拆解、实现、审查、测试、交接。</x-zh></div></div>
+    <div class="step ghost a-rise" style="--d:1600"><div class="num">04</div><div class="tt"><x-en>You review<br>and merge</x-en><x-zh>你来审查<br>和合并</x-zh></div><div class="ss"><x-en>From your desk, or from your phone.</x-en><x-zh>在电脑前，或在手机上。</x-zh></div></div>
+  </div>
+  <aside class="notes">
+    <x-en>So here's the new way to work. Write tasks, not prompts. Let them run side by side. Let agents team up and hand off. And you do the part only you can do: decide what ships.</x-en>
+    <x-zh>所以，新的工作方式是：写任务，而不是写提示词；让任务并行；让 Agent 组队、交接；而你只做只有你能做的事：决定什么可以上线。</x-zh>
+  </aside>
+</section>
+
+<!-- ================================================================ 17 · GET STARTED -->
+<section class="slide s-cta" data-chapter="" data-hook="cta">
+  <div class="sky"></div>
+  <canvas data-runway="cta"></canvas>
+  <div class="floor-glow a-fade" style="--d:500"></div>
+  <div class="logo-wrap cta-logo a-zoom" style="--d:200">
+    <div class="logo-obj"></div><div class="logo-bloom"></div><div class="logo-core"></div>
+  </div>
+  <div class="copy">
+    <div class="eyebrow a-rise" style="--d:300"><x-en>Two commands to start</x-en><x-zh>两条命令，即可开始</x-zh></div>
+    <h2 class="h1 a-rise" style="--d:450"><span class="grad"><x-en>Stop watching AI type.</x-en><x-zh>别再盯着 AI 打字了。</x-zh></span><span class="l2"><x-en>Start running the tower.</x-en><x-zh>去指挥你的控制塔。</x-zh></span></h2>
+    <div class="term a-rise" style="--d:800">
+      <div class="term-bar"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span><span class="t">~</span></div>
+      <div class="term-body"><span class="p">$ </span><span data-type data-type-delay="1500" data-type-speed="45">npm install -g agent-tower</span>
+<span class="p">$ </span><span data-type data-type-delay="3100" data-type-speed="45">agent-tower</span>
+<span class="c a-fade" style="--d:3800"># <x-en>then open</x-en><x-zh>然后打开</x-zh> <span class="lime">http://localhost:12580</span></span><span class="cursor"></span></div>
+    </div>
+    <div class="cta-foot a-fade" style="--d:1600">
+    <span class="gh"><svg class="ic"><use href="#i-github"/></svg>github.com/agent-tower/core</span><span class="sep"></span>
+    <span><x-en>Free &amp; open source</x-en><x-zh>免费开源</x-zh></span><span class="sep"></span>
+    <span>Apache-2.0</span><span class="sep"></span>
+    <span>Node.js 22.19+</span>
+    </div>
+  </div>
+  <aside class="notes">
+    <x-en>Getting started takes two commands, and it's free and open source. Stop watching AI type. Start running the tower. Thank you.</x-en>
+    <x-zh>上手只需要两条命令，免费开源。别再盯着 AI 打字了，去指挥你的控制塔吧。谢谢大家。</x-zh>
+  </aside>
+</section>
+
+<div id="chrome">
+  <div class="brand"><span class="mark"></span><span>agent<span class="hy">-</span>tower</span><span class="sq"></span></div>
+  <div class="chapter" id="chapter"></div>
+  <div class="progress"><i id="progress"></i></div>
+  <div class="counter" id="counter"></div>
+  <div class="controls">
+    <button id="btn-lang" type="button" aria-label="Switch language"><span class="l-en">EN</span> / <span class="l-zh">中文</span> <kbd>L</kbd></button>
+    <button id="btn-notes" type="button" aria-label="Speaker notes"><x-en>Notes</x-en><x-zh>备注</x-zh> <kbd>N</kbd></button>
+    <button id="btn-grid" type="button" aria-label="Overview"><svg class="ic" style="width:16px;height:16px"><use href="#i-grid"/></svg><kbd>O</kbd></button>
+    <button id="btn-fs" type="button" aria-label="Fullscreen"><svg class="ic" style="width:16px;height:16px"><use href="#i-fullscreen"/></svg><kbd>F</kbd></button>
+  </div>
+</div>
+<div id="notes"><span class="k"><x-en>Speaker notes</x-en><x-zh>演讲备注</x-zh></span><div id="notes-body"></div></div>
+<div id="vignette"></div>
+<div id="grain"></div>
+</div>
+<div id="rotate-hint" aria-hidden="true"><svg class="ic"><use href="#i-phone"/></svg><x-en>Turn your phone sideways for the full show</x-en><x-zh>把手机横过来，效果更好</x-zh></div>
+</div>
+
+<script>
+<!--@JS-->
+</script>
+</body>
+</html>

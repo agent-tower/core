@@ -1,0 +1,285 @@
+1
+00:00:01,500 --> 00:00:02,963
+This is Agent Tower.
+
+2
+00:00:03,013 --> 00:00:07,117
+One command center for your
+whole army of AI coding agents.
+
+3
+00:00:08,500 --> 00:00:11,365
+Here's how most of us use AI agents today.
+
+4
+00:00:11,415 --> 00:00:13,424
+One agent. One terminal.
+
+5
+00:00:13,474 --> 00:00:17,242
+You hand it a task… and then you
+just sit there, watching it type.
+
+6
+00:00:18,600 --> 00:00:21,268
+So we got clever, and opened more terminals.
+
+7
+00:00:21,318 --> 00:00:24,087
+For about two days, it felt like a superpower.
+
+8
+00:00:24,137 --> 00:00:25,607
+Then the chaos set in.
+
+9
+00:00:25,657 --> 00:00:29,836
+Which tab is fixing checkout? Why
+are two agents editing the same file?
+
+10
+00:00:29,886 --> 00:00:33,351
+You can't leave your desk. And
+the token bill keeps climbing.
+
+11
+00:00:34,733 --> 00:00:37,368
+But what if your agents
+worked like a real team…
+
+12
+00:00:37,418 --> 00:00:38,888
+and you ran the tower?
+
+13
+00:00:39,038 --> 00:00:40,560
+Meet Agent Tower.
+
+14
+00:00:41,933 --> 00:00:44,639
+Every agent. Every task. One screen.
+
+15
+00:00:44,689 --> 00:00:49,003
+Create a task, pick an agent, press
+Start, and watch the work stream in.
+
+16
+00:00:49,053 --> 00:00:53,077
+When the agent is done, the task
+moves to Review, all on its own.
+
+17
+00:00:53,127 --> 00:00:58,024
+It works with eleven coding agents,
+from Claude Code and Codex to Gemini.
+
+18
+00:00:59,400 --> 00:01:05,164
+Under the hood, every task gets its own copy
+of the code. Its own branch. Its own folder.
+
+19
+00:01:05,214 --> 00:01:07,462
+So agents never trip over each other.
+
+20
+00:01:07,512 --> 00:01:11,079
+When one finishes, you read the
+diff, and merge it with one click.
+
+21
+00:01:12,433 --> 00:01:14,890
+Premium models, only where they matter.
+
+22
+00:01:14,940 --> 00:01:21,675
+A top model designs the billing system. A coding
+model writes it. A low-cost model handles the chores.
+
+23
+00:01:21,725 --> 00:01:26,155
+On one real server, it wrote more
+than eleven hundred commit messages.
+
+24
+00:01:26,205 --> 00:01:29,618
+And you can switch models in
+the middle of a conversation.
+
+25
+00:01:31,000 --> 00:01:33,272
+Now, the part that surprises people.
+
+26
+00:01:33,322 --> 00:01:35,693
+Don't hire an agent. Hire a team.
+
+27
+00:01:35,743 --> 00:01:43,080
+A lead, a developer, a reviewer and a tester. Each one can
+be a different AI, and they all talk in one shared room.
+
+28
+00:01:43,130 --> 00:01:47,860
+Each keeps its own memory, so one
+confused agent can't derail the rest.
+
+29
+00:01:49,233 --> 00:01:50,610
+Here's a real run.
+
+30
+00:01:50,660 --> 00:01:53,594
+You post one request. The lead makes a plan.
+
+31
+00:01:53,644 --> 00:01:55,224
+The developer builds it.
+
+32
+00:01:55,274 --> 00:01:58,617
+The tester finds a timeout
+at a hundred thousand rows.
+
+33
+00:01:58,667 --> 00:02:01,661
+The developer fixes it.
+The reviewer signs off.
+
+34
+00:02:01,711 --> 00:02:03,356
+And you read one summary.
+
+35
+00:02:03,506 --> 00:02:08,625
+In the author's own testing, a team like this
+kept going for forty-eight hours straight.
+
+36
+00:02:10,000 --> 00:02:12,364
+And your agent can be the manager, too.
+
+37
+00:02:12,414 --> 00:02:17,777
+It can create tasks, brief other agents, start
+them, review their diffs, and merge their work.
+
+38
+00:02:17,827 --> 00:02:23,502
+On one real server, a single redesign was
+split into twelve subtasks, just like this.
+
+39
+00:02:23,552 --> 00:02:28,720
+And a shared handoff note keeps every
+human, and every AI, on the same page.
+
+40
+00:02:30,100 --> 00:02:32,407
+Best of all, they don't need a babysitter.
+
+41
+00:02:32,457 --> 00:02:38,320
+Long jobs run in the background while the agent
+sleeps. When the build is done, Tower wakes it up.
+
+42
+00:02:38,370 --> 00:02:43,659
+Hit your usage limit at two in the morning?
+Tower wakes the agent the moment it resets.
+
+43
+00:02:43,709 --> 00:02:47,798
+Six hundred and seventy wake-ups,
+on one server, in five weeks.
+
+44
+00:02:47,848 --> 00:02:50,030
+Nobody had to type “continue”.
+
+45
+00:02:51,400 --> 00:02:53,249
+Run the tower from your pocket.
+
+46
+00:02:53,299 --> 00:02:57,731
+One click opens a secure tunnel, and
+the whole dashboard works on your phone.
+
+47
+00:02:57,781 --> 00:02:59,971
+You get a ping when it's time to review.
+
+48
+00:03:01,333 --> 00:03:03,458
+Think in your language. Ship in any.
+
+49
+00:03:03,508 --> 00:03:08,760
+Write the way you think. Agents get clean
+English, and their replies come back in yours.
+
+50
+00:03:08,810 --> 00:03:11,317
+Code, paths and links are never touched.
+
+51
+00:03:12,700 --> 00:03:14,809
+Plus everything else a tower needs.
+
+52
+00:03:14,859 --> 00:03:20,677
+Real terminals, a code editor, live previews,
+background services, permission modes, and more.
+
+53
+00:03:20,727 --> 00:03:24,798
+Run it as a desktop app, in
+Docker, or straight from npm.
+
+54
+00:03:26,167 --> 00:03:27,331
+The best proof?
+
+55
+00:03:27,381 --> 00:03:29,860
+Agent Tower is built with Agent Tower.
+
+56
+00:03:29,910 --> 00:03:35,363
+Five hundred and eighty-nine commits, with two
+lines of tests for every three lines of code.
+
+57
+00:03:35,413 --> 00:03:42,177
+Even this presentation, and this video, were
+made by an AI agent, inside an Agent Tower task.
+
+58
+00:03:43,533 --> 00:03:45,378
+So here's a new way to work.
+
+59
+00:03:45,428 --> 00:03:50,116
+Write tasks, not prompts. Run them
+side by side. Let agents team up.
+
+60
+00:03:50,166 --> 00:03:53,579
+And you do the part only you
+can do: decide what ships.
+
+61
+00:03:54,933 --> 00:03:58,200
+Two commands, and you're
+in. Free and open source.
+
+62
+00:03:58,300 --> 00:04:00,163
+Stop watching AI type.
+
+63
+00:04:00,213 --> 00:04:01,723
+Start running the tower.
+

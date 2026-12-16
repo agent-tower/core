@@ -1,0 +1,86 @@
+{
+  "voice": "af_heart",
+  "speed": 1.0,
+  "slides": [
+    {"lead": 1.5, "min": 6.0, "lines": [
+      "This is Agent Tower.",
+      "One command center for your whole army of AI coding agents."]},
+    {"min": 10.0, "lines": [
+      "Here's how most of us use AI agents today.",
+      "One agent. One terminal.",
+      "You hand it a task… and then you just sit there, watching it type."]},
+    {"min": 8.5, "lines": [
+      "So we got clever, and opened more terminals.",
+      "For about two days, it felt like a superpower.",
+      "Then the chaos set in.",
+      "Which tab is fixing checkout? Why are two agents editing the same file?",
+      "You can't leave your desk. And the token bill keeps climbing."]},
+    {"min": 6.5, "lines": [
+      "But what if your agents worked like a real team…",
+      "and you ran the tower?",
+      [0.5, "Meet Agent Tower."]]},
+    {"min": 7.5, "lines": [
+      "Every agent. Every task. One screen.",
+      "Create a task, pick an agent, press Start, and watch the work stream in.",
+      "When the agent is done, the task moves to Review, all on its own.",
+      "It works with eleven coding agents, from Claude Code and Codex to Gemini."]},
+    {"min": 8.5, "lines": [
+      "Under the hood, every task gets its own copy of the code. Its own branch. Its own folder.",
+      "So agents never trip over each other.",
+      "When one finishes, you read the diff, and merge it with one click."]},
+    {"min": 5.0, "lines": [
+      "Premium models, only where they matter.",
+      "A top model designs the billing system. A coding model writes it. A low-cost model handles the chores.",
+      "On one real server, it wrote more than eleven hundred commit messages.",
+      "And you can switch models in the middle of a conversation."]},
+    {"min": 6.0, "lines": [
+      "Now, the part that surprises people.",
+      "Don't hire an agent. Hire a team.",
+      "A lead, a developer, a reviewer and a tester. Each one can be a different AI, and they all talk in one shared room.",
+      "Each keeps its own memory, so one confused agent can't derail the rest."]},
+    {"min": 13.0, "lines": [
+      "Here's a real run.",
+      "You post one request. The lead makes a plan.",
+      "The developer builds it.",
+      "The tester finds a timeout at a hundred thousand rows.",
+      "The developer fixes it. The reviewer signs off.",
+      "And you read one summary.",
+      [0.5, "In the author's own testing, a team like this kept going for forty-eight hours straight."]]},
+    {"min": 8.0, "lines": [
+      "And your agent can be the manager, too.",
+      "It can create tasks, brief other agents, start them, review their diffs, and merge their work.",
+      "On one real server, a single redesign was split into twelve subtasks, just like this.",
+      "And a shared handoff note keeps every human, and every AI, on the same page."]},
+    {"min": 8.5, "lines": [
+      "Best of all, they don't need a babysitter.",
+      "Long jobs run in the background while the agent sleeps. When the build is done, Tower wakes it up.",
+      "Hit your usage limit at two in the morning? Tower wakes the agent the moment it resets.",
+      "Six hundred and seventy wake-ups, on one server, in five weeks.",
+      "Nobody had to type, continue."]},
+    {"min": 4.5, "lines": [
+      "Run the tower from your pocket.",
+      "One click opens a secure tunnel, and the whole dashboard works on your phone.",
+      "You get a ping when it's time to review."]},
+    {"min": 6.5, "lines": [
+      "Think in your language. Ship in any.",
+      "Write the way you think. Agents get clean English, and their replies come back in yours.",
+      "Code, paths and links are never touched."]},
+    {"min": 3.5, "lines": [
+      "Plus everything else a tower needs.",
+      "Real terminals, a code editor, live previews, background services, permission modes, and more.",
+      "Run it as a desktop app, in Docker, or straight from npm."]},
+    {"min": 4.5, "lines": [
+      "The best proof?",
+      "Agent Tower is built with Agent Tower.",
+      "Five hundred and eighty-nine commits, with two lines of tests for every three lines of code.",
+      "Even this presentation, and this video, were made by an AI agent, inside an Agent Tower task."]},
+    {"min": 4.0, "lines": [
+      "So here's a new way to work.",
+      "Write tasks, not prompts. Run them side by side. Let agents team up.",
+      "And you do the part only you can do: decide what ships."]},
+    {"min": 7.0, "tail": 3.6, "lines": [
+      "Two commands, and you're in. Free and open source.",
+      [0.45, "Stop watching AI type."],
+      "Start running the tower."]}
+  ]
+}
