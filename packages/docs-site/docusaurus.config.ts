@@ -11,7 +11,7 @@ const resolveFromDocusaurus = (moduleId: string) => docusaurusRequire.resolve(mo
 const config: Config = {
   title: 'Agent Tower',
   tagline: 'A local-first command center for AI coding agents.',
-  favicon: 'img/agent-tower-logo.png',
+  favicon: 'img/favicon.png', // 64 px; the 1024 px original is 902 KB
 
   url: 'https://agent-tower.github.io',
   baseUrl: '/',
@@ -132,7 +132,8 @@ const config: Config = {
       title: 'Agent Tower',
       logo: {
         alt: 'Agent Tower',
-        src: 'img/agent-tower-logo.png',
+        // 128 px WebP (2 KB) for a logo shown 32 px tall; the 1024 px PNG was 902 KB and is preloaded on every page
+        src: 'img/agent-tower-logo-128.webp',
       },
       items: [
         {

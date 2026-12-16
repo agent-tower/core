@@ -6,7 +6,7 @@
 
 @font-face {
   font-family: "Inter Deck";
-  src: url("./fonts/inter-opsz.woff2") format("woff2");
+  src: url("../../css/fonts/inter/inter-latin.woff2") format("woff2"); /* same file as the site's Inter */
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -557,7 +557,7 @@ html.at-home-page .footer__link-item:hover { color: #c4e31a; }
 .at-home .hs-demo button:hover { color: var(--text); }
 .at-home .hs-demo button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.1); color: var(--text); }
 .at-home .hs-demo .media { aspect-ratio: 8 / 5; background: #111; }
-.at-home .hs-demo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.at-home .hs-demo video { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* =====================================================================
    16 · The new way

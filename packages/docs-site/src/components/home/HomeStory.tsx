@@ -1328,15 +1328,72 @@ function Proof() {
 }
 
 /* ------------------------------------------------------------------ real recordings */
+// H.264 loops made from the original GIFs (1.1 MB -> 0.2 MB and 7.1 MB -> 1.8 MB, same frames).
+// Each poster is the video's first frame, so the start of playback does not jump.
 const DEMOS = [
-  { id: 'solo', label: '单 Agent', src: '/img/demos/agent-tower-demo-zh.gif', alt: '选择 Agent、使用 Codex 执行任务，并观察任务从运行中流转到待审查' },
-  { id: 'team', label: '团队模式', src: '/img/demos/agent-tower-team-demo-zh.gif', alt: 'TeamRun 中负责人拆解任务，实施、审查和测试成员依次完成工作，任务最终进入待审查' },
+  {
+    id: 'solo',
+    label: '单 Agent',
+    video: '/img/demos/agent-tower-demo-zh.mp4',
+    poster: '/img/demos/agent-tower-demo-zh-poster.webp',
+    alt: '选择 Agent、使用 Codex 执行任务，并观察任务从运行中流转到待审查',
+  },
+  {
+    id: 'team',
+    label: '团队模式',
+    video: '/img/demos/agent-tower-team-demo-zh.mp4',
+    poster: '/img/demos/agent-tower-team-demo-zh-poster.webp',
+    alt: 'TeamRun 中负责人拆解任务，实施、审查和测试成员依次完成工作，任务最终进入待审查',
+  },
 ] as const;
+
+/** Downloads nothing until it comes near the screen, plays while visible and pauses when scrolled away.
+ *  With "reduce motion" it never starts by itself and shows the player controls instead. */
+function DemoVideo({ demo }: { demo: (typeof DEMOS)[number] }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [near, setNear] = useState(false);
+  const [still, setStill] = useState(false);
+  const video = useBaseUrl(demo.video);
+  const poster = useBaseUrl(demo.poster);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return undefined;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setStill(reduce);
+    v.muted = true; // muted autoplay is always allowed; React does not put `muted` into the server HTML
+    const io = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1];
+        if (e.isIntersecting) {
+          setNear(true);
+          if (!reduce) v.play().catch(() => {});
+        } else {
+          v.pause();
+        }
+      },
+      { rootMargin: '300px 0px' },
+    );
+    io.observe(v);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <video
+      aria-label={demo.alt}
+      controls={still}
+      loop
+      muted
+      playsInline
+      poster={near ? poster : undefined}
+      preload="none"
+      ref={ref}
+      src={video}
+    />
+  );
+}
 
 function Demo() {
   const [active, setActive] = useState<(typeof DEMOS)[number]['id']>('solo');
   const demo = DEMOS.find((x) => x.id === active) ?? DEMOS[0];
-  const src = useBaseUrl(demo.src);
   return (
     <Sec k="demo">
       <div className="hs-wrap hs-center">
@@ -1362,7 +1419,7 @@ function Demo() {
             </div>
           </div>
           <div className="media">
-            <img alt={demo.alt} key={demo.id} loading="lazy" src={src} />
+            <DemoVideo demo={demo} key={demo.id} />
           </div>
         </figure>
       </div>
