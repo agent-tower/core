@@ -24,10 +24,10 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      # No version here: action-setup reads "packageManager" from package.json.
+      # Setting both makes it fail with "Multiple versions of pnpm specified".
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
