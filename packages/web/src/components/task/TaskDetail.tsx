@@ -690,6 +690,8 @@ export function TaskDetail({ task, onSelectTask, onCreateSubtask, onDeleteTask, 
     logs,
     entries,
     attach,
+    summary: logSummary,
+    olderHistory,
   } = useNormalizedLogs({
     sessionId: logSessionId,
     // LogStream below gets the same session and loads omitted tool outputs.
@@ -759,8 +761,9 @@ export function TaskDetail({ task, onSelectTask, onCreateSubtask, onDeleteTask, 
     }
   }, [logSessionId, queryClient, invalidateTeamRunQueries])
 
-  // Extract agent todos from the log stream
-  const { todos } = useTodos(entries)
+  // Extract agent todos from the log stream; a log window falls back to the
+  // conversation's latest list when it was written before the window.
+  const { todos } = useTodos(entries, logSummary?.todos)
 
   // Attachments (file upload, paste, drag-drop)
   const { files: attachmentFiles, addFiles, removeFile, clear: clearAttachments, getDoneAttachments, hasFiles: hasAttachments, isUploading } = useAttachments()
@@ -769,7 +772,7 @@ export function TaskDetail({ task, onSelectTask, onCreateSubtask, onDeleteTask, 
   const initialTokenUsage = useMemo(() => {
     return getSessionTokenUsage(displayedSession)
   }, [displayedSession?.tokenUsage])
-  const tokenUsage = useTokenUsage(logs, initialTokenUsage)
+  const tokenUsage = useTokenUsage(logs, initialTokenUsage, logSummary?.tokenUsage)
 
   // Auto-attach: 当 sessionId 或连接状态变化时自动 attach
   useEffect(() => {
@@ -1182,6 +1185,7 @@ export function TaskDetail({ task, onSelectTask, onCreateSubtask, onDeleteTask, 
                             onUserToggleDetails={stopScroll}
                             workingDir={workingDir}
                             scrollElementRef={scrollRef}
+                            olderHistory={olderHistory}
                             onOpenWorkspaceFile={handleOpenWorkspaceFile}
                             onOpenPreviewUrl={handleOpenDisplayedSessionPreviewUrl}
                             onOpenVisualization={handleOpenDisplayedSessionVisualization}
@@ -1290,6 +1294,7 @@ export function TaskDetail({ task, onSelectTask, onCreateSubtask, onDeleteTask, 
                       onUserToggleDetails={stopScroll}
                       workingDir={workingDir}
                       scrollElementRef={scrollRef}
+                      olderHistory={olderHistory}
                       onOpenWorkspaceFile={handleOpenWorkspaceFile}
                       onOpenPreviewUrl={handleOpenDisplayedSessionPreviewUrl}
                       onOpenVisualization={handleOpenDisplayedSessionVisualization}

@@ -13,11 +13,19 @@ import { SessionStatus } from '@agent-tower/shared'
 import {
   type NormalizedEntry,
   type LogEntry,
+  type SessionLogSummary,
+  type SessionLogWindowResponse,
   normalizedEntriesToLogEntries,
   createCursorEntry,
 } from '@agent-tower/shared/log-adapter'
 import { apiClient } from '../../api-client.js'
-import { applyConversationPatch } from '@/stores/conversation-patch.js'
+import {
+  LOG_WINDOW_PAGE_SIZE,
+  applyWindowPatch,
+  mergeFreshTail,
+  normalizeWindowResponse,
+  type OlderLogHistory,
+} from '@/stores/conversation-window.js'
 import {
   useSessionLogStore,
   EMPTY_CONVERSATION,
@@ -36,6 +44,21 @@ interface SnapshotRequest {
   epoch: number
   promise: Promise<boolean>
   reloadRequested: boolean
+}
+
+/** One `before=<offset>` request of a log window (at most one at a time). */
+interface OlderPageRequest {
+  sessionId: string
+  /** `windowGenerationRef` when the request started; a reloaded window discards the page. */
+  generation: number
+  /** Window offset the page has to end at. */
+  offset: number
+  controller: AbortController
+  /**
+   * Live ops skipped below the window while the page loads, with their `seq`.
+   * Those newer than the page are applied once it is in front of the window.
+   */
+  skipped: Array<{ seq?: number; operations: Operation[] }>
 }
 
 function isAbortError(error: unknown): boolean {
@@ -94,15 +117,20 @@ function isAgentOutputEntry(entry: NormalizedEntry): boolean {
     && entry.content.trim() !== ''
 }
 
+/**
+ * Activity of the latest turn. A log window passes its `head` (the user
+ * message of a turn the window starts inside), so that turn keeps its start.
+ */
 function getPersistedCursorActivity(
   entries: NormalizedEntry[],
   sessionStartedAt?: number,
+  head?: NormalizedEntry,
 ): LogEntry['cursorActivity'] {
   let processingStartedAt = sessionStartedAt
   let lastOutputAt: number | undefined
   let fallbackStartedAt: number | undefined
 
-  for (const entry of entries) {
+  const visit = (entry: NormalizedEntry) => {
     fallbackStartedAt ??= entry.timestamp
     if (isUserEntry(entry)) {
       processingStartedAt = entry.timestamp
@@ -112,6 +140,8 @@ function getPersistedCursorActivity(
       lastOutputAt = entry.timestamp
     }
   }
+  if (head) visit(head)
+  for (const entry of entries) visit(entry)
 
   return {
     processingStartedAt: processingStartedAt ?? fallbackStartedAt,
@@ -126,14 +156,19 @@ function parseTimestamp(value?: string | number | null): number | undefined {
   return Number.isNaN(timestamp) ? undefined : timestamp
 }
 
-function patchTouchesAgentOutput(patch: Operation[], entries: NormalizedEntry[]): boolean {
+/** `offset`: absolute index of `entries[0]` (a log window); patches use absolute indices. */
+function patchTouchesAgentOutput(patch: Operation[], entries: NormalizedEntry[], offset = 0): boolean {
   return patch.some((operation) => {
     if (operation.op === 'remove') return false
     const match = operation.path.match(/^\/entries\/(\d+)(?:\/|$)/)
     if (!match) return false
-    const entry = entries[Number(match[1])]
+    const entry = entries[Number(match[1]) - offset]
     return entry ? isAgentOutputEntry(entry) : false
   })
+}
+
+function conversationActivity(conversation: NormalizedConversation | undefined, sessionStartedAt?: number) {
+  return getPersistedCursorActivity(conversation?.entries ?? [], sessionStartedAt, conversation?.window?.head?.entry)
 }
 
 interface UseNormalizedLogsOptions {
@@ -141,7 +176,9 @@ interface UseNormalizedLogsOptions {
   /**
    * `light` downloads long tool outputs as a prefix (`contentOmitted` holds the
    * full length). Only views that load the rest on demand may ask for it: a
-   * `LogStream` given this `sessionId`.
+   * `LogStream` given this `sessionId`. It also loads the conversation as a
+   * window: the end first (`/logs/window?tail=300`), older pages through
+   * `loadOlder()`, which the view calls through `olderHistory`.
    */
   logView?: 'light' | 'full'
   sessionStatus?: SessionStatus | string
@@ -159,11 +196,23 @@ interface UseNormalizedLogsReturn {
   isOutputActive: boolean
   lastExitAt: number | null
   logs: LogEntry[]
+  /** Loaded entries; for a log window only the window, without its `head`. */
   entries: NormalizedEntry[]
   agentSessionId: string | null
   attach: () => Promise<boolean>
   sendInput: (data: string) => void
   clearLogs: () => void
+  /** Entries exist above the loaded window (light view only). */
+  hasOlder: boolean
+  isLoadingOlder: boolean
+  /** Error of the last older-page request, `null` when none; cleared by `loadOlder()`. */
+  olderError: unknown
+  /** Loads the page before the window; one request at a time. */
+  loadOlder: () => void
+  /** Whole-conversation todos and token usage that came with the window. */
+  summary: SessionLogSummary | null
+  /** `LogStream`'s `olderHistory` prop; `undefined` unless the log is a window. */
+  olderHistory: OlderLogHistory | undefined
 }
 
 /**
@@ -195,6 +244,8 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
   const [isLoading, setIsLoading] = useState(false)
   const [isOutputActive, setIsOutputActive] = useState(() => !isTerminalStatus(sessionStatus))
   const [lastExitAt, setLastExitAt] = useState<number | null>(() => sessionEndedAt ?? null)
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false)
+  const [olderError, setOlderError] = useState<unknown>(null)
 
   // Read conversation from Zustand store (replaces useState)
   const conversation = useSessionLogStore(
@@ -227,6 +278,33 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
   // terminal. Such a snapshot is final, so the terminal revalidation below would
   // only download the same log a second time.
   const finalSnapshotSessionRef = useRef<string | null>(null)
+  const olderRequestRef = useRef<OlderPageRequest | null>(null)
+  // Bumped whenever a snapshot replaces the window; an older page requested
+  // before that no longer belongs to it.
+  const windowGenerationRef = useRef(0)
+
+  /** Drops the pending older-page request, if any. */
+  const discardOlderRequest = useCallback(() => {
+    const request = olderRequestRef.current
+    if (!request) return
+    olderRequestRef.current = null
+    request.controller.abort()
+    setIsLoadingOlder(false)
+  }, [])
+
+  /**
+   * Reloads the tail without keeping the loaded older pages: a patch or an
+   * older page did not fit them, so they may no longer match the server.
+   */
+  const reloadWithoutHistory = useCallback((requestSessionId: string) => {
+    useSessionLogStore.getState().markHistoryOutdated(requestSessionId)
+    if (currentSessionIdRef.current !== requestSessionId) return
+    if (snapshotLoadedRef.current) {
+      snapshotLoadedRef.current = false
+      pendingPatchesRef.current[requestSessionId] = []
+    }
+    void loadSnapshotRef.current?.()
+  }, [])
 
   const callbacksRef = useRef({ onAgentSessionId, onExit, onError })
   callbacksRef.current = { onAgentSessionId, onExit, onError }
@@ -312,25 +390,31 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
       }
 
       const store = useSessionLogStore.getState()
-      const ok = store.applyPatch(sessionId, payload.patch as Operation[], payload.seq)
-      if (!ok) {
+      const outcome = store.applySessionPatch(sessionId, payload.patch as Operation[], payload.seq)
+      if (!outcome.ok) {
         // Patch apply failed — store drifted from server. Reset snapshot
         // state and refetch authoritative state. Buffer subsequent patches
-        // until reload completes.
+        // until reload completes. A window's older pages are not kept
+        // (the store marked them outdated) and a pending older page is dropped.
         snapshotLoadedRef.current = false
         pendingPatches[sessionId] = []
+        discardOlderRequest()
         void loadSnapshotRef.current?.()
         return
       }
-      const latestEntries = store.getConversation(sessionId)?.entries ?? []
-      const persistedActivity = getPersistedCursorActivity(latestEntries, sessionStartedAtRef.current)
+      const olderRequest = olderRequestRef.current
+      if (outcome.skipped.length > 0 && olderRequest?.sessionId === sessionId) {
+        olderRequest.skipped.push({ seq: payload.seq, operations: outcome.skipped })
+      }
+      const latest = store.getConversation(sessionId)
+      const persistedActivity = conversationActivity(latest, sessionStartedAtRef.current)
       if (liveOutputActivityRef.current.processingStartedAt !== persistedActivity?.processingStartedAt) {
         liveOutputActivityRef.current = {
           sessionId,
           processingStartedAt: persistedActivity?.processingStartedAt,
         }
       }
-      if (patchTouchesAgentOutput(payload.patch as Operation[], latestEntries)) {
+      if (patchTouchesAgentOutput(payload.patch as Operation[], latest?.entries ?? [], latest?.window?.offset)) {
         liveOutputActivityRef.current.lastOutputAt = Date.now()
       }
       setIsLoading(true)
@@ -386,6 +470,8 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
       }
       snapshotLoadedRef.current = false
       pendingPatches[sessionId] = []
+      discardOlderRequest()
+      setOlderError(null)
       setAgentSessionId(null)
       setIsLoading(false)
       setLastExitAt(null)
@@ -478,13 +564,21 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
 
         try {
           // The light view leaves long tool outputs out (`contentOmitted`); the
-          // log view loads them per entry when the user expands one.
-          const serverSnapshot = normalizeServerConversation(
-            await apiClient.get<NormalizedConversation>(
-              `/sessions/${requestSessionId}/logs`,
-              { cache: 'no-store', signal: controller.signal, params: { view: logView } },
-            ),
-          )
+          // log view loads them per entry when the user expands one. It also
+          // starts with the end of the conversation: older pages load on scroll.
+          const serverSnapshot = logView === 'light'
+            ? normalizeWindowResponse(
+              await apiClient.get<SessionLogWindowResponse>(
+                `/sessions/${requestSessionId}/logs/window`,
+                { cache: 'no-store', signal: controller.signal, params: { tail: String(LOG_WINDOW_PAGE_SIZE) } },
+              ),
+            )
+            : normalizeServerConversation(
+              await apiClient.get<NormalizedConversation>(
+                `/sessions/${requestSessionId}/logs`,
+                { cache: 'no-store', signal: controller.signal, params: { view: logView } },
+              ),
+            )
 
           if (
             controller.signal.aborted ||
@@ -504,7 +598,14 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
 
           const buffered = pendingPatchesRef.current[requestSessionId] ?? []
           pendingPatchesRef.current[requestSessionId] = []
-          let state: NormalizedConversation = serverSnapshot
+          // A fresh tail keeps the older pages already loaded when they join up
+          // (reconnect, end-of-turn revalidation, returning to the task), so
+          // buffered patches below the tail still reach them. Whole documents
+          // and outdated windows come back unchanged.
+          let state: NormalizedConversation = mergeFreshTail(
+            store.getConversation(requestSessionId),
+            serverSnapshot,
+          )
           const snapshotSeq = conversationSeq(serverSnapshot)
           let highestSeq = snapshotSeq
 
@@ -520,9 +621,11 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
             // Replay through the same structural-sharing implementation the
             // live path uses, so a buffered batch can never produce a state the
             // live path would have rejected. A rejected batch throws into the
-            // retry/reload branch below, like the sequence-gap case.
-            const applied = applyConversationPatch(state, p.patch as Operation[])
+            // retry/reload branch below, like the sequence-gap case; the
+            // retry then does not keep a window's older pages.
+            const applied = applyWindowPatch(state, p.patch as Operation[])
             if (!applied.ok) {
+              store.markHistoryOutdated(requestSessionId)
               throw new Error(
                 `Buffered conversation patch rejected (${applied.kind}): ${applied.reason}`,
               )
@@ -537,12 +640,13 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
             isTruncated: false,
           }
 
-          const persistedActivity = getPersistedCursorActivity(state.entries, sessionStartedAtRef.current)
+          const loaded = state
+          const persistedActivity = conversationActivity(loaded, sessionStartedAtRef.current)
           liveOutputActivityRef.current = {
             sessionId: requestSessionId,
             processingStartedAt: persistedActivity?.processingStartedAt,
             lastOutputAt: buffered.some((payload) => (
-              patchTouchesAgentOutput(payload.patch as Operation[], state.entries)
+              patchTouchesAgentOutput(payload.patch as Operation[], loaded.entries, loaded.window?.offset)
             ))
               ? Date.now()
               : undefined,
@@ -554,6 +658,9 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
             shouldReplaceConversationWithSnapshot(latestCached, state)
           ) {
             store.setConversation(requestSessionId, state)
+            // An older page requested for the replaced window is dropped.
+            windowGenerationRef.current += 1
+            discardOlderRequest()
           } else {
             store.touchAccess(requestSessionId)
           }
@@ -633,9 +740,74 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
     request.promise = promise
     snapshotRequestsRef.current.set(requestSessionId, request)
     return promise
-  }, [sessionId, logView])
+  }, [sessionId, logView, discardOlderRequest])
 
   loadSnapshotRef.current = loadSnapshot
+
+  // Loads the page that ends where the window starts and puts it in front.
+  const loadOlder = useCallback(() => {
+    if (logView !== 'light' || !sessionId || olderRequestRef.current) return
+    const requestSessionId = sessionId
+    const conversation = useSessionLogStore.getState().getConversation(requestSessionId)
+    const window = conversation?.window
+    // An outdated window is about to be replaced; its older pages do not matter.
+    if (!window?.hasOlder || window.offset <= 0 || conversation?.historyOutdated) return
+
+    const request: OlderPageRequest = {
+      sessionId: requestSessionId,
+      generation: windowGenerationRef.current,
+      offset: window.offset,
+      controller: new AbortController(),
+      skipped: [],
+    }
+    olderRequestRef.current = request
+    setIsLoadingOlder(true)
+    setOlderError(null)
+
+    apiClient.get<SessionLogWindowResponse>(
+      `/sessions/${requestSessionId}/logs/window`,
+      {
+        cache: 'no-store',
+        signal: request.controller.signal,
+        params: { before: String(request.offset), limit: String(LOG_WINDOW_PAGE_SIZE) },
+      },
+    ).then((response) => {
+      if (olderRequestRef.current !== request) return
+      olderRequestRef.current = null
+      setIsLoadingOlder(false)
+      if (
+        windowGenerationRef.current !== request.generation ||
+        currentSessionIdRef.current !== requestSessionId
+      ) {
+        return
+      }
+      const store = useSessionLogStore.getState()
+      // Another view of the same session may have loaded this page already.
+      if (store.getConversation(requestSessionId)?.window?.offset !== request.offset) return
+      const page = normalizeWindowResponse(response)
+      if (!store.prependOlderPage(requestSessionId, page)) {
+        // The server's history does not end where this window starts.
+        reloadWithoutHistory(requestSessionId)
+        return
+      }
+      const pageSeq = conversationSeq(page)
+      for (const batch of request.skipped) {
+        if (typeof batch.seq === 'number' && batch.seq <= pageSeq) continue
+        // Translated against the new offset; without a seq, so the stored seq stays.
+        if (!store.applySessionPatch(requestSessionId, batch.operations).ok) {
+          reloadWithoutHistory(requestSessionId)
+          return
+        }
+      }
+    }).catch((error: unknown) => {
+      if (olderRequestRef.current !== request) return
+      olderRequestRef.current = null
+      setIsLoadingOlder(false)
+      if (isAbortError(error)) return
+      console.error('[useNormalizedLogs:loadOlder] Failed to load older log entries:', error)
+      setOlderError(error ?? new Error('Failed to load older log entries'))
+    })
+  }, [logView, sessionId, reloadWithoutHistory])
 
   const attach = useCallback((): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -684,6 +856,8 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
 
   const clearLogs = useCallback(() => {
     useSessionLogStore.getState().removeSession(sessionId)
+    discardOlderRequest()
+    setOlderError(null)
     setAgentSessionId(null)
     setIsLoading(false)
     setIsOutputActive(false)
@@ -691,12 +865,14 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
     setIsAttached(false)
     snapshotLoadedRef.current = false
     pendingPatchesRef.current[sessionId] = []
-  }, [sessionId])
+  }, [sessionId, discardOlderRequest])
 
+  const head = conversation.window?.head ?? null
   const logs = useMemo(() => {
-    const result = normalizedEntriesToLogEntries(conversation.entries)
+    // A window that starts inside a turn shows that turn's user message first.
+    const result = normalizedEntriesToLogEntries(head ? [head.entry, ...conversation.entries] : conversation.entries)
     if (isLoading && isAttached) {
-      const persistedActivity = getPersistedCursorActivity(conversation.entries, sessionStartedAt)
+      const persistedActivity = getPersistedCursorActivity(conversation.entries, sessionStartedAt, head?.entry)
       const liveActivity = liveOutputActivityRef.current
       const isCurrentProcessingCycle = liveActivity.sessionId === sessionId
         && liveActivity.processingStartedAt === persistedActivity?.processingStartedAt
@@ -710,7 +886,24 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
       }))
     }
     return result
-  }, [conversation.entries, isLoading, isAttached, sessionId, sessionStartedAt])
+  }, [conversation.entries, head, isLoading, isAttached, sessionId, sessionStartedAt])
+
+  const hasWindow = conversation.window !== undefined
+  const hasOlder = conversation.window?.hasOlder ?? false
+  const windowOffset = conversation.window?.offset ?? 0
+  const firstLoadedAt = (head?.entry ?? conversation.entries[0])?.timestamp
+  const hasOlderError = olderError !== null
+  const olderHistory = useMemo<OlderLogHistory | undefined>(() => (hasWindow
+    ? {
+      hasOlder,
+      isLoading: isLoadingOlder,
+      error: hasOlderError,
+      load: loadOlder,
+      offset: windowOffset,
+      firstLoadedAt,
+    }
+    : undefined
+  ), [firstLoadedAt, hasOlder, hasOlderError, hasWindow, isLoadingOlder, loadOlder, windowOffset])
 
   return {
     isConnected,
@@ -724,5 +917,11 @@ export function useNormalizedLogs(options: UseNormalizedLogsOptions): UseNormali
     attach,
     sendInput,
     clearLogs,
+    hasOlder,
+    isLoadingOlder,
+    olderError,
+    loadOlder,
+    summary: conversation.summary ?? null,
+    olderHistory,
   }
 }

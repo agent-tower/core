@@ -86,6 +86,8 @@ export function AgentSessionPanel({
     logs,
     entries,
     attach,
+    summary: logSummary,
+    olderHistory,
   } = useNormalizedLogs({
     sessionId,
     // LogStream below gets the same session and loads omitted tool outputs.
@@ -96,8 +98,9 @@ export function AgentSessionPanel({
     onExit,
   })
 
-  const { todos } = useTodos(entries)
-  const tokenUsage = useTokenUsage(logs, initialTokenUsage)
+  // A log window falls back to the conversation's latest todos and token usage.
+  const { todos } = useTodos(entries, logSummary?.todos)
+  const tokenUsage = useTokenUsage(logs, initialTokenUsage, logSummary?.tokenUsage)
   const {
     files: attachmentFiles,
     addFiles,
@@ -262,6 +265,7 @@ export function AgentSessionPanel({
                   lastExitAt={lastExitAt}
                   onUserToggleDetails={stopScroll}
                   scrollElementRef={scrollRef}
+                  olderHistory={olderHistory}
                 />
               </LogViewBoundary>
             )}

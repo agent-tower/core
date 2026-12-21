@@ -147,12 +147,15 @@ Agent Tower 关闭时停止托管服务；启动时将遗留的期望运行记�
 | `POST` | `/api/sessions/:id/stop` | 停止 session |
 | `POST` | `/api/sessions/:id/message` | 给 session 发送消息 |
 | `GET` | `/api/sessions/:id/logs` | 获取日志快照；`view=light` 返回轻量视图（见下文），默认 `full` 返回完整日志 |
+| `GET` | `/api/sessions/:id/logs/window?tail=<n>` 或 `?before=<offset>&limit=<n>` | 分段读取轻量视图：`tail` 取对话末尾，`before` 取绝对下标 `offset` 之前的一段；返回 `{seq, entries, window, summary}`（见下文） |
 | `GET` | `/api/sessions/:id/logs/entries?entries=<id>:<长度>,...` | 读取轻量视图省略的工具输出全文，一次 1–50 个，每个 ID 单独做 URL 编码；返回 `{entries:[{id,length,content}]}`（`length` 原样回显请求值，用于区分同 ID 条目），找不到的条目不返回 |
 | `GET` | `/api/sessions/:id/visualizations/:file` | 读取当前 Codex thread 的内联可视化 HTML |
 | `GET` | `/api/sessions/:id/artifacts/download?path=...&message=...` | 校验并下载 Session 声明的持久化产物；带 `message`（日志条目或房间消息 ID）时返回该消息显示的版本 |
 | `GET` | `/api/sessions/:id/artifacts/view?path=...&message=...` | 在消息中显示图片产物（仅图片类型，`inline`，按内容 hash 缓存，SVG 带 sandbox CSP） |
 
 日志轻量视图（`view=light`）与完整日志的条目和下标一一对应，实时 patch 照常适用。区别只在 `tool_use` 条目：超过 1024 个字符的工具输出只保留开头一段（标题行或 ACP `Input` 块，最多 600 个字符），并用 `contentOmitted` 记录全文长度；`metadata.toolContent` 与 `metadata.fileChanges` 不返回。之后对该条目 `content` 的 `replace` patch 带来全文，条目随即完整。网页在展开工具项时按 `条目ID:长度` 读取全文；条目 ID 可能重复，长度用于区分。
+
+日志窗口（`/logs/window`）只返回轻量视图的一段，网页先显示对话末尾，向上滚动时再读更早的部分。`tail` 和 `limit` 取 1–1000 的整数，`before` 取 0 或更大的整数；`tail` 与 `before` 必须二选一，`limit` 只能和 `before` 一起用，省略时为 300，其他写法返回 400。一段的终点 `end` 对 `tail` 是条目总数，对 `before` 是 `min(before, 总数)`；起点是 `end - n` 处或之前最近的一条用户消息（`user_message` 或 `user_feedback`），没有则为 0，所以一轮对话不会被截断。若这样一段超过 2000 条，则从 `end - 2000` 开始（落在一轮中间），`window.head` 给出这一轮的用户消息 `{index, entry}`（前面没有用户消息时为 `null`）；没有截断时 `head` 为 `null`。`window.offset` 是 `entries[0]` 的绝对下标，`total` 是读取时的条目总数，`hasOlder` 即 `offset > 0`；用 `before=<offset>` 读上一段，各段首尾相接、不重不漏，实时 patch 照旧使用绝对下标。`summary` 取自整段对话：`todos` 是最新一份有效的 Agent 待办清单（与网页 `useTodos` 的选择相同），`tokenUsage` 是最后一条 `totalTokens > 0` 的用量，没有时均为 `null`。`seq` 与 `/logs` 含义相同；没有日志的 session 返回空窗口。
 
 ## Conversations
 

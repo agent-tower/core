@@ -6,6 +6,11 @@ import { isUserInput } from './user-input-origin.js';
 import { getSessionManager, getMessageDeliveryService } from '../core/container.js';
 import { AgentType, SessionContext } from '../types/index.js';
 import { sessionLogReader } from '../services/session-log-reader.js';
+import {
+  LOG_WINDOW_DEFAULT_LIMIT,
+  LOG_WINDOW_MAX_SIZE,
+  type LogWindowRequest,
+} from '../output/log-window.js';
 import { prisma } from '../utils/index.js';
 import { getProviderById } from '../executors/index.js';
 import { RuntimeType, isAgentImagePath } from '@agent-tower/shared';
@@ -25,6 +30,36 @@ import { INTERNAL_API_INVOCATION_ID_HEADER } from '../utils/internal-api-token.j
 
 /** Most entries one `GET /sessions/:id/logs/entries` request may name. */
 const LOG_ENTRY_CONTENT_MAX_IDS = 50;
+
+/** A non-negative integer written in decimal digits within `[min, max]`, else `null`. */
+function parseWindowCount(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'string' || !/^\d{1,16}$/.test(value)) return null;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= min && count <= max ? count : null;
+}
+
+/**
+ * `GET /sessions/:id/logs/window` accepts exactly `tail=<n>` or
+ * `before=<offset>[&limit=<n>]`. A parameter given twice or empty counts as
+ * invalid; parameters the route does not know are ignored.
+ */
+function parseLogWindowQuery(query: Record<string, unknown>): { request: LogWindowRequest } | { error: string } {
+  const sizeError = (name: string) => `${name} must be an integer from 1 to ${LOG_WINDOW_MAX_SIZE}`;
+  const hasTail = query.tail !== undefined;
+  const hasBefore = query.before !== undefined;
+  if (hasTail === hasBefore) return { error: 'Give exactly one of tail and before' };
+  if (hasTail) {
+    if (query.limit !== undefined) return { error: 'limit is only allowed with before' };
+    const size = parseWindowCount(query.tail, 1, LOG_WINDOW_MAX_SIZE);
+    return size === null ? { error: sizeError('tail') } : { request: { kind: 'tail', size } };
+  }
+  const before = parseWindowCount(query.before, 0, Number.MAX_SAFE_INTEGER);
+  if (before === null) return { error: 'before must be an integer of 0 or more' };
+  const size = query.limit === undefined
+    ? LOG_WINDOW_DEFAULT_LIMIT
+    : parseWindowCount(query.limit, 1, LOG_WINDOW_MAX_SIZE);
+  return size === null ? { error: sizeError('limit') } : { request: { kind: 'before', before, size } };
+}
 
 /** An empty result marks a malformed ID, which the route rejects. */
 function decodeEntryId(value: string): string {
@@ -572,6 +607,27 @@ export async function sessionRoutes(app: FastifyInstance) {
         return reply.type('application/json; charset=utf-8').send(result.value);
       }
       return result.value;
+    }
+  );
+
+  // One page of the light log view: the end of the conversation (`tail`) or
+  // the page that ends just before an absolute index (`before`, `limit`),
+  // aligned to a turn start, with the conversation's latest todos and token
+  // usage (see output/log-window.ts).
+  app.get<{ Params: { id: string }; Querystring: Record<string, unknown> }>(
+    '/sessions/:id/logs/window',
+    async (request, reply) => {
+      const query = parseLogWindowQuery(request.query ?? {});
+      if ('error' in query) {
+        reply.code(400);
+        return { error: query.error };
+      }
+      const json = await sessionLogReader.readLogWindow(prisma, request.params.id, query.request);
+      if (json === null) {
+        reply.code(404);
+        return { error: 'Session not found' };
+      }
+      return reply.type('application/json; charset=utf-8').send(json);
     }
   );
 

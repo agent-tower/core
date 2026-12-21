@@ -16,10 +16,13 @@ interface UseTodosResult {
  * 从标准化日志条目中提取最新的 Agent Todo 列表
  * Agent (Claude Code / Cursor / Gemini) 在执行任务时会通过 TodoWrite 等工具
  * 输出自己的待办清单，此 hook 从 entries 流中提取最新的 todo 状态
+ *
+ * `fallback`: the list to show when the entries hold none, for a log window
+ * whose latest list was written before its first entry (`summary.todos`).
  */
-export function useTodos(entries: NormalizedEntry[]): UseTodosResult {
+export function useTodos(entries: NormalizedEntry[], fallback?: TodoItem[] | null): UseTodosResult {
   return useMemo(() => {
-    let latestTodos: TodoItem[] = []
+    let latestTodos: TodoItem[] | null = null
     let latestTimestamp = 0
 
     for (const entry of entries) {
@@ -41,11 +44,12 @@ export function useTodos(entries: NormalizedEntry[]): UseTodosResult {
       }
     }
 
-    const inProgressTodo = latestTodos.find(t => {
+    const todos = latestTodos ?? fallback ?? []
+    const inProgressTodo = todos.find(t => {
       const s = t.status?.toLowerCase()
       return s === 'in_progress' || s === 'in-progress'
     }) ?? null
 
-    return { todos: latestTodos, inProgressTodo }
-  }, [entries])
+    return { todos, inProgressTodo }
+  }, [entries, fallback])
 }

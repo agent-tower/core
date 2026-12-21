@@ -470,7 +470,7 @@ export function MobileTaskDetail({ task, onBack, onSelectTask, onCreateSubtask, 
 
   // ============ Log Stream ============
 
-  const { isConnected, isLoadingSnapshot, isOutputActive, lastExitAt, logs, entries, attach } = useNormalizedLogs({
+  const { isConnected, isLoadingSnapshot, isOutputActive, lastExitAt, logs, entries, attach, summary: logSummary, olderHistory } = useNormalizedLogs({
     sessionId: logSessionId,
     // LogStream below gets the same session and loads omitted tool outputs.
     logView: 'light',
@@ -486,7 +486,9 @@ export function MobileTaskDetail({ task, onBack, onSelectTask, onCreateSubtask, 
     }, [queryClient]),
   })
 
-  const { todos } = useTodos(entries)
+  // A log window falls back to the conversation's latest list when it was
+  // written before the window.
+  const { todos } = useTodos(entries, logSummary?.todos)
 
   const { files: attachmentFiles, addFiles, removeFile, clear: clearAttachments, getDoneAttachments, hasFiles: hasAttachments, isUploading } = useAttachments()
 
@@ -494,7 +496,7 @@ export function MobileTaskDetail({ task, onBack, onSelectTask, onCreateSubtask, 
   const initialTokenUsage = useMemo(() => {
     return getSessionTokenUsage(displayedSession)
   }, [displayedSession?.tokenUsage])
-  const tokenUsage = useTokenUsage(logs, initialTokenUsage)
+  const tokenUsage = useTokenUsage(logs, initialTokenUsage, logSummary?.tokenUsage)
 
   useEffect(() => {
     if (logSessionId && isConnected) attach()
@@ -859,6 +861,7 @@ export function MobileTaskDetail({ task, onBack, onSelectTask, onCreateSubtask, 
                             lastExitAt={lastExitAt}
                             onUserToggleDetails={stopScroll}
                             scrollElementRef={scrollRef}
+                            olderHistory={olderHistory}
                             onOpenPreviewUrl={handleOpenDisplayedSessionPreviewUrl}
                             onOpenVisualization={handleOpenDisplayedSessionVisualization}
                           />
@@ -952,6 +955,7 @@ export function MobileTaskDetail({ task, onBack, onSelectTask, onCreateSubtask, 
                     lastExitAt={lastExitAt}
                     onUserToggleDetails={stopScroll}
                     scrollElementRef={scrollRef}
+                    olderHistory={olderHistory}
                     onOpenPreviewUrl={handleOpenDisplayedSessionPreviewUrl}
                     onOpenVisualization={handleOpenDisplayedSessionVisualization}
                   />

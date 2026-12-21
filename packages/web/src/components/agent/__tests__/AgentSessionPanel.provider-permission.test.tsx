@@ -24,6 +24,8 @@ vi.mock('@/lib/socket/hooks/useNormalizedLogs', () => ({
 }))
 vi.mock('@/hooks/use-sessions', () => ({
   useSessionActivity: () => ({ isActive: false, isCancelling: false }),
+  // LogStream reads the runtime's background tasks for this session.
+  useRuntimeState: () => ({ data: undefined }),
 }))
 vi.mock('@/hooks/use-todos', () => ({ useTodos: () => ({ todos: [] }) }))
 vi.mock('@/hooks/useTokenUsage', () => ({ useTokenUsage: () => null }))

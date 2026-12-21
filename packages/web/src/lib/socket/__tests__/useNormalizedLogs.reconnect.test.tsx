@@ -614,17 +614,22 @@ describe('useNormalizedLogs reconnect recovery', () => {
     consoleError.mockRestore()
   })
 
-  it('downloads a session that had already ended once, in the light view', async () => {
+  it('downloads a session that had already ended once, as the tail window of the light view', async () => {
     vi.useFakeTimers()
-    apiGet.mockResolvedValue({ entries: [message('one', 'final')], seq: 0 } satisfies NormalizedConversation)
+    apiGet.mockResolvedValue({
+      entries: [message('one', 'final')],
+      seq: 0,
+      window: { offset: 0, total: 1, hasOlder: false, head: null },
+      summary: { todos: null, tokenUsage: null },
+    })
 
     await act(async () => { root.render(<Harness sessionStatus="COMPLETED" logView="light" />) })
     await act(async () => { await latest.attach() })
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
 
     expect(apiGet).toHaveBeenCalledTimes(1)
-    expect(apiGet.mock.calls[0][0]).toBe('/sessions/session-1/logs')
-    expect(apiGet.mock.calls[0][1]).toMatchObject({ params: { view: 'light' } })
+    expect(apiGet.mock.calls[0][0]).toBe('/sessions/session-1/logs/window')
+    expect(apiGet.mock.calls[0][1]).toMatchObject({ params: { tail: '300' } })
     expect(latest.entries.map((entry) => entry.content)).toEqual(['final'])
   })
 

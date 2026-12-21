@@ -25,7 +25,12 @@
  * "whole batch or nothing" guarantee.
  */
 import type { AddOperation, Operation, ReplaceOperation } from 'fast-json-patch'
-import type { NormalizedEntry, ToolStatus } from '@agent-tower/shared/log-adapter'
+import type {
+  NormalizedEntry,
+  SessionLogSummary,
+  SessionLogWindow,
+  ToolStatus,
+} from '@agent-tower/shared/log-adapter'
 
 /**
  * `add`/`replace` are the only ops whose value this module reads. The value is
@@ -41,6 +46,22 @@ export interface NormalizedConversation {
   seq?: number
   /** True when this cache only contains a suffix of the server snapshot. */
   isTruncated?: boolean
+  /**
+   * Set when `entries` holds one window of the conversation, the entries
+   * `[window.offset, window.offset + entries.length)` (`GET
+   * /sessions/:id/logs/window`). Without it `entries` is the whole document,
+   * at offset 0. Patches keep absolute indices; conversation-window.ts
+   * translates them.
+   */
+  window?: SessionLogWindow
+  /** Whole-conversation todos and token usage that came with the window. */
+  summary?: SessionLogSummary
+  /**
+   * Client-only: a patch could not be applied to this window, so its older
+   * pages may no longer match the server. The next tail load replaces the
+   * window instead of keeping them.
+   */
+  historyOutdated?: boolean
 }
 
 /**
@@ -377,7 +398,7 @@ function parsePointer(path: unknown): string[] | undefined {
  * to reach the index satisfies that bound while the baseline still writes at
  * the wrapped position.
  */
-function parseArrayIndex(segment: string): number | undefined {
+export function parseArrayIndex(segment: string): number | undefined {
   if (!CANONICAL_ARRAY_INDEX.test(segment)) return undefined
   const index = Number(segment)
   if (!Number.isSafeInteger(index)) return undefined

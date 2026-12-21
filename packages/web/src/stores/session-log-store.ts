@@ -1,11 +1,18 @@
 import { create } from 'zustand'
 import type { Operation } from 'fast-json-patch'
 import {
-  applyConversationPatch,
+  freezeAdoptedInDev,
   freezeConversationInDev,
   freezeConversationWrapperInDev,
+  type ConversationPatchFailureKind,
   type NormalizedConversation,
 } from './conversation-patch.js'
+import {
+  applyWindowPatch,
+  prependOlderPage,
+  truncateWindow,
+  windowEnd,
+} from './conversation-window.js'
 
 export type { NormalizedConversation } from './conversation-patch.js'
 
@@ -13,6 +20,15 @@ const EMPTY_CONVERSATION: NormalizedConversation = { entries: [], isTruncated: f
 
 const MAX_CACHED_SESSIONS = 50
 const TRUNCATE_ENTRIES = 500
+
+/**
+ * Outcome of one live patch batch. `skipped` lists the in-place changes to
+ * entries below a log window (absolute paths), which were not applied because
+ * those entries are not loaded. Every failure means the caller reloads.
+ */
+export type SessionPatchOutcome =
+  | { ok: true; skipped: Operation[] }
+  | { ok: false; kind: ConversationPatchFailureKind | 'reload' | 'missing'; reason: string }
 
 interface SessionLogState {
   conversations: Record<string, NormalizedConversation>
@@ -25,10 +41,26 @@ interface SessionLogState {
    * Returns false if the session is not in the store or the patch fails.
    */
   applyPatch: (sessionId: string, patch: Operation[], seq?: number) => boolean
+  /**
+   * `applyPatch` with details: indices are translated for a log window, and
+   * the outcome lists the ops skipped below it. A failure on a window also
+   * marks it `historyOutdated`, so the reload that follows does not keep its
+   * older pages.
+   */
+  applySessionPatch: (sessionId: string, patch: Operation[], seq?: number) => SessionPatchOutcome
+  /**
+   * Puts an older page in front of a session's log window. Returns false when
+   * the page does not end where the window starts; the store is then unchanged.
+   */
+  prependOlderPage: (sessionId: string, page: NormalizedConversation) => boolean
+  /** Makes the next tail load replace the session's window instead of keeping its older pages. */
+  markHistoryOutdated: (sessionId: string) => void
   touchAccess: (sessionId: string) => void
   /**
    * Truncate a session's entries to the last TRUNCATE_ENTRIES.
    * Call this when a RUNNING session becomes terminal.
+   * A log window is cut at a turn start instead and records the cut in its
+   * `offset` and `hasOlder`, so its older pages load again on demand.
    */
   truncateSession: (sessionId: string) => void
   removeSession: (sessionId: string) => void
@@ -64,6 +96,9 @@ export function shouldReplaceConversationWithSnapshot(
 ): boolean {
   if (!cached) return true
   if (cached.isTruncated) return true
+  if (cached.historyOutdated) return true
+  // A whole document holds more than any window of the same conversation.
+  if (cached.window && !snapshot.window) return true
 
   const cachedSeq = conversationSeq(cached)
   const snapshotSeq = conversationSeq(snapshot)
@@ -71,8 +106,12 @@ export function shouldReplaceConversationWithSnapshot(
   if (snapshotSeq > cachedSeq) return true
   if (snapshotSeq < cachedSeq) return false
 
-  if (snapshot.entries.length > cached.entries.length) return true
-  if (snapshot.entries.length < cached.entries.length) return false
+  // Windows hold different amounts of history; compare where they end.
+  // For whole documents this is the entry count, as before.
+  const cachedEnd = windowEnd(cached)
+  const snapshotEnd = windowEnd(snapshot)
+  if (snapshotEnd > cachedEnd) return true
+  if (snapshotEnd < cachedEnd) return false
 
   const cachedLastId = lastEntryId(cached)
   const snapshotLastId = lastEntryId(snapshot)
@@ -120,18 +159,21 @@ export const useSessionLogStore = create<SessionLogState>((set, get) => ({
     })
   },
 
-  applyPatch: (sessionId, patch, seq) => {
+  applyPatch: (sessionId, patch, seq) => get().applySessionPatch(sessionId, patch, seq).ok,
+
+  applySessionPatch: (sessionId, patch, seq) => {
     const current = get().conversations[sessionId]
-    if (!current) return false
+    if (!current) return { ok: false, kind: 'missing', reason: 'session is not loaded' }
     // Dedupe: patches with seq <= currentSeq are already applied (snapshot
     // fetched after the patch was broadcast, so it's baked into the snapshot).
-    // Returning true signals "handled" — caller must not treat this as an error.
+    // Returning ok signals "handled" — caller must not treat this as an error.
     if (typeof seq === 'number' && typeof current.seq === 'number' && seq <= current.seq) {
-      return true
+      return { ok: true, skipped: [] }
     }
     // Structural sharing (P0-2): the patch module returns a document that keeps
-    // every untouched entry reference; it never half-applies a batch.
-    const result = applyConversationPatch(current, patch)
+    // every untouched entry reference; it never half-applies a batch. A log
+    // window translates the batch's absolute indices first.
+    const result = applyWindowPatch(current, patch)
     if (!result.ok) {
       // Patch apply failed — store drifted from server. Caller resets snapshot
       // state and refetches the authoritative state. `unsupported` already
@@ -139,7 +181,15 @@ export const useSessionLogStore = create<SessionLogState>((set, get) => ({
       if (result.kind === 'failed') {
         console.error('[sessionLogStore] applyPatch failed:', result.reason)
       }
-      return false
+      if (current.window && !current.historyOutdated) {
+        set((state) => ({
+          conversations: {
+            ...state.conversations,
+            [sessionId]: freezeConversationWrapperInDev({ ...current, historyOutdated: true }),
+          },
+        }))
+      }
+      return { ok: false, kind: result.kind, reason: result.reason }
     }
     const next: NormalizedConversation = freezeConversationWrapperInDev({
       ...result.conversation,
@@ -149,7 +199,38 @@ export const useSessionLogStore = create<SessionLogState>((set, get) => ({
     set((state) => ({
       conversations: { ...state.conversations, [sessionId]: next },
     }))
+    return { ok: true, skipped: result.skipped }
+  },
+
+  prependOlderPage: (sessionId, page) => {
+    const current = get().conversations[sessionId]
+    if (!current) return false
+    const result = prependOlderPage(current, freezeConversationInDev(page))
+    if (!result.ok) {
+      console.warn('[sessionLogStore] older log page rejected:', result.reason)
+      return false
+    }
+    const next = freezeConversationWrapperInDev({
+      ...result.conversation,
+      window: freezeAdoptedInDev(result.conversation.window),
+    })
+    set((state) => ({
+      conversations: { ...state.conversations, [sessionId]: next },
+    }))
     return true
+  },
+
+  markHistoryOutdated: (sessionId) => {
+    set((state) => {
+      const conversation = state.conversations[sessionId]
+      if (!conversation?.window || conversation.historyOutdated) return state
+      return {
+        conversations: {
+          ...state.conversations,
+          [sessionId]: freezeConversationWrapperInDev({ ...conversation, historyOutdated: true }),
+        },
+      }
+    })
   },
 
   touchAccess: (sessionId) => {
@@ -167,6 +248,19 @@ export const useSessionLogStore = create<SessionLogState>((set, get) => ({
     set((state) => {
       const conv = state.conversations[sessionId]
       if (!conv || conv.entries.length <= TRUNCATE_ENTRIES) return state
+      if (conv.window) {
+        const truncated = truncateWindow(conv, TRUNCATE_ENTRIES)
+        if (truncated === conv) return state
+        return {
+          conversations: {
+            ...state.conversations,
+            [sessionId]: freezeConversationWrapperInDev({
+              ...truncated,
+              window: freezeAdoptedInDev(truncated.window),
+            }),
+          },
+        }
+      }
       return {
         conversations: {
           ...state.conversations,

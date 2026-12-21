@@ -1,4 +1,5 @@
 import type { TextBlockLifecycle } from './translation.js';
+import type { TodoItem } from './types.js';
 /**
  * NormalizedEntry → LogEntry 类型映射
  * 将后端标准化日志转换为前端 UI 组件可用的格式
@@ -146,6 +147,54 @@ export interface NormalizedEntry {
    * full text is loaded on demand from `GET /sessions/:id/logs/entries`.
    */
   contentOmitted?: number
+}
+
+// ============ Log window (GET /sessions/:id/logs/window) ============
+
+/**
+ * Where a log window sits in the whole conversation. Entry indices are
+ * absolute, so live patches keep their meaning: a patch at index `i` applies
+ * to `entries[i - offset]` of the window.
+ *
+ * `E` defaults to this module's `NormalizedEntry`; the server passes its own
+ * entry type.
+ */
+export interface SessionLogWindow<E = NormalizedEntry> {
+  /** Absolute index of the window's first entry. */
+  offset: number
+  /** Entries in the whole conversation when it was read. */
+  total: number
+  /** `offset > 0`: older entries exist and load with `before=<offset>`. */
+  hasOlder: boolean
+  /**
+   * Set only when the window starts inside a turn (a turn longer than the
+   * server's cap): the user message that opened that turn, light-mapped, at
+   * its absolute index. `null` when the window starts at a turn start, or when
+   * no user message precedes it.
+   */
+  head: { index: number; entry: E } | null
+}
+
+/** Values the screen needs from the whole conversation, not just the window. */
+export interface SessionLogSummary {
+  /** Latest meaningful agent todo list (same choice as the web `useTodos`), or `null`. */
+  todos: TodoItem[] | null
+  /** Latest token usage with `totalTokens > 0`, or `null`. */
+  tokenUsage: { totalTokens: number; modelContextWindow?: number } | null
+}
+
+/**
+ * Answer of `GET /sessions/:id/logs/window`: the conversation's top-level
+ * fields (`sessionId` when known, `seq`) with light `entries` for
+ * `[window.offset, window.offset + entries.length)`.
+ */
+export interface SessionLogWindowResponse<E = NormalizedEntry> {
+  sessionId?: string
+  /** Sequence number of the last patch applied when the log was read (0 when absent). */
+  seq: number
+  entries: E[]
+  window: SessionLogWindow<E>
+  summary: SessionLogSummary
 }
 
 // ============ 映射函数 ============

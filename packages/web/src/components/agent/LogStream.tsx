@@ -2,7 +2,7 @@ import { mergeDeliveryLogs } from '@/lib/delivery-logs'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOutgoingSubmissions } from '@/hooks/outgoing-submissions'
 import { OutgoingSubmissionBubble } from './OutgoingSubmissionBubble'
-import { createContext, useContext, useState, useMemo, useCallback, useImperativeHandle, forwardRef, memo, useRef, useEffect } from 'react'
+import { createContext, useContext, useState, useMemo, useCallback, useImperativeHandle, forwardRef, memo, useRef, useEffect, useLayoutEffect } from 'react'
 import { getTranslationTextBlocks, type MessageDelivery, type RuntimeBackgroundTask, type SessionWakeupDto } from '@agent-tower/shared'
 import { indexSessionTranslations, sessionTranslationPresentation, useSessionTranslations } from '@/hooks/use-session-translations'
 import { useTranslationReveals } from '@/hooks/translation-reveals'
@@ -14,8 +14,9 @@ import { prefetchLogEntryContents, useLogEntryContent } from '@/hooks/use-log-en
 import { useCancelSessionWakeup, usePendingSessionWakeups } from '@/hooks/use-session-wakeups'
 import { MessageDeliveryAttachments, MessageDeliveryFeedback } from './MessageDeliveryStatus'
 import { TranslationComparison, TranslationReveal, TranslationStatus } from './TranslationComparison'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import { shouldAdjustScrollPositionOnItemSizeChange } from './scrollAnchoring'
+import type { OlderLogHistory } from '@/stores/conversation-window'
 import { type LogEntry, LogType, type ToolStatus } from '@agent-tower/shared/log-adapter'
 import { ChevronRight, ChevronDown, X } from 'lucide-react'
 import { Streamdown } from 'streamdown'
@@ -54,6 +55,13 @@ interface LogStreamProps {
    * `useStickToBottom().scrollRef`。未传入时会向上查找最近的可滚动祖先。
    */
   scrollElementRef?: React.RefObject<HTMLElement | null>
+  /**
+   * History above a log window (`useNormalizedLogs` with the light view).
+   * Scrolling within a viewport of the top loads the previous page, a row at
+   * the top shows its state, and the row at the top of the viewport stays in
+   * place when the page is prepended.
+   */
+  olderHistory?: OlderLogHistory
 }
 
 export interface LogStreamHandle {
@@ -273,6 +281,7 @@ interface TurnModel {
 }
 
 type VirtualRow =
+  | { kind: 'older'; key: string }
   | { kind: 'user'; key: string; log: LogEntry }
   | {
       kind: 'summary'
@@ -397,10 +406,16 @@ function buildRows(models: TurnModel[], expandedTurns: ReadonlySet<string>): Vir
   return rows
 }
 
+/** Fixed height of the "earlier messages" row, so its states never move the rows below it. */
+const OLDER_HISTORY_ROW_HEIGHT = 32
+const OLDER_HISTORY_ROW: VirtualRow = { kind: 'older', key: 'older-history' }
+
 /** Estimated height for rows that have not been measured yet. */
 function estimateRowHeight(row: VirtualRow | undefined): number {
   if (!row) return 40
   switch (row.kind) {
+    case 'older':
+      return OLDER_HISTORY_ROW_HEIGHT
     case 'user':
       return 72
     case 'summary':
@@ -408,6 +423,57 @@ function estimateRowHeight(row: VirtualRow | undefined): number {
     default:
       return 32
   }
+}
+
+/**
+ * The virtualizer's scroll bookkeeping: `scrollOffset` is public but is
+ * normally only updated by scroll events; `scrollAdjustments` (compensations
+ * not yet reported back by a scroll event) is private in its typings, and
+ * ./scrollAnchoring reads it the same way.
+ */
+interface VirtualizerScrollState {
+  scrollOffset: number | null
+  scrollAdjustments: number
+}
+
+/**
+ * Rows the reader sees at the top of the viewport, with where each started
+ * and the scroll offset then. A prepend keeps the first of them that still
+ * exists where it was (a later one when the first changed its key).
+ */
+interface ScrollAnchor {
+  scrollTop: number
+  rows: Array<{ key: string; start: number }>
+}
+
+const SCROLL_ANCHOR_CANDIDATES = 4
+
+/**
+ * The first log rows whose bottom is below the viewport top, in the
+ * virtualizer's coordinates. Skips the "earlier messages" row, which stays
+ * first when a page is prepended above the rows the reader was looking at.
+ */
+function findScrollAnchor(items: readonly VirtualItem[], rows: readonly VirtualRow[], scrollTop: number): ScrollAnchor | null {
+  let low = 0
+  let high = items.length - 1
+  let first = items.length
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (items[middle].end > scrollTop) {
+      first = middle
+      high = middle - 1
+    } else {
+      low = middle + 1
+    }
+  }
+  const candidates: ScrollAnchor['rows'] = []
+  for (let index = first; index < items.length && candidates.length < SCROLL_ANCHOR_CANDIDATES; index += 1) {
+    const row = rows[index]
+    const item = items[index]
+    if (!row || row.key !== item.key) break
+    if (row.kind !== 'older') candidates.push({ key: row.key, start: item.start })
+  }
+  return candidates.length > 0 ? { scrollTop, rows: candidates } : null
 }
 
 /** Finds the nearest scrollable ancestor, used when no ref is supplied. */
@@ -1139,6 +1205,42 @@ const ProcessedGroupSummary = memo(({
 })
 ProcessedGroupSummary.displayName = 'ProcessedGroupSummary'
 
+// 8. Earlier messages — state of the history above a log window
+const OlderHistoryRow = memo(({ history }: { history: OlderLogHistory }) => {
+  const { t } = useI18n()
+  return (
+    <div
+      className="flex items-center justify-center gap-1 text-xs text-muted-foreground"
+      style={{ height: OLDER_HISTORY_ROW_HEIGHT }}
+      data-older-history
+    >
+      {history.isLoading ? (
+        <span role="status">{t('Loading earlier messages…')}</span>
+      ) : history.error ? (
+        <span role="alert">
+          {t("Couldn't load earlier messages.")}{' '}
+          <button
+            type="button"
+            className="rounded underline outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            onClick={() => history.load()}
+          >
+            {t('Retry')}
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="rounded px-2 py-0.5 outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          onClick={() => history.load()}
+        >
+          {t('Load earlier messages')}
+        </button>
+      )}
+    </div>
+  )
+})
+OlderHistoryRow.displayName = 'OlderHistoryRow'
+
 // ============ RenderItem renderer ============
 
 function renderItem(
@@ -1222,7 +1324,13 @@ const SessionLogStream = forwardRef<LogStreamHandle, LogStreamProps & { sessionI
   const deliveries = useMemo(() => new Map([...pending.data?.pages.flatMap(p => p.items) ?? [], ...sent.data?.pages.flatMap(p => p.items) ?? []].sort((a, b) => a.revision - b.revision).map(item => [item.id, item])), [pending.data, sent.data])
   const acknowledged = useMemo(() => [...deliveries.values()].map(item => item.clientSubmissionId), [deliveries])
   const outgoing = useOutgoingSubmissions(props.sessionId, acknowledged)
-  const logs = useMemo(() => mergeDeliveryLogs(props.logs, [...deliveries.values()]), [props.logs, deliveries])
+  // While older pages are not loaded, a delivery older than the first loaded
+  // entry may have its user message on one of them; it is not projected.
+  const deliveriesNotBefore = props.olderHistory?.hasOlder ? props.olderHistory.firstLoadedAt : undefined
+  const logs = useMemo(
+    () => mergeDeliveryLogs(props.logs, [...deliveries.values()], deliveriesNotBefore),
+    [props.logs, deliveries, deliveriesNotBefore],
+  )
   const runtime = useRuntimeState(props.sessionId)
   const backgroundTasks = runtime.data?.backgroundTasks?.length ? runtime.data.backgroundTasks : NO_BACKGROUND_TASKS
   const queryClient = useQueryClient()
@@ -1243,7 +1351,7 @@ export const LogStream = forwardRef<LogStreamHandle, LogStreamProps>(function Lo
 })
 
 const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
-  function LogStream({ logs, isOutputActive, lastExitAt, onUserToggleDetails, scrollElementRef, workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId }, ref) {
+  function LogStream({ logs, isOutputActive, lastExitAt, onUserToggleDetails, scrollElementRef, workingDir, onOpenWorkspaceFile, onOpenPreviewUrl, onOpenVisualization, downloadSessionId, olderHistory }, ref) {
     const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null)
     const [scrollResolved, setScrollResolved] = useState(false)
     const [viewportHeight, setViewportHeight] = useState(0)
@@ -1268,7 +1376,9 @@ const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
      * browser paints, so the first painted pass is already virtualized instead
      * of rendering every row once.
      */
+    const rootRef = useRef<HTMLDivElement | null>(null)
     const attachRoot = useCallback((node: HTMLDivElement | null) => {
+      rootRef.current = node
       if (!node) return
       const resolved = scrollElementRef?.current ?? findScrollableAncestor(node)
       setScrollElement((previous) => (previous === resolved ? previous : resolved))
@@ -1319,14 +1429,15 @@ const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
       [isOutputActive, logs],
     )
 
+    const showOlderRow = olderHistory?.hasOlder === true
     const rows = useMemo(() => {
-      if (legacyItems) {
-        return legacyItems.map((item): VirtualRow => (
+      const logRows = legacyItems
+        ? legacyItems.map((item): VirtualRow => (
           { kind: 'item', key: `legacy:${item.key}`, item, processed: false }
         ))
-      }
-      return buildRows(turnModels ?? [], expandedTurns)
-    }, [expandedTurns, legacyItems, turnModels])
+        : buildRows(turnModels ?? [], expandedTurns)
+      return showOlderRow ? [OLDER_HISTORY_ROW, ...logRows] : logRows
+    }, [expandedTurns, legacyItems, showOlderRow, turnModels])
 
     const virtualizer = useVirtualizer({
       count: rows.length,
@@ -1338,13 +1449,135 @@ const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
       // integer `offsetHeight`, which drifts over hundreds of rows.
       measureElement: (element) => element.getBoundingClientRect().height,
     })
+    // Rows above the row kept in place by the last prepend (see below): until
+    // the reader acts or rows above that one change, any size change of theirs
+    // is compensated, also for a row that reaches into the viewport, so the
+    // reader does not move while the new rows are drawn and measured. No timer:
+    // drawing a page of long messages can block the main thread for seconds,
+    // and measurements that arrive after that must not move the reader either.
+    const prependPinRef = useRef<{ key: string; index: number } | null>(null)
     // Instance hook, not an option: the policy lives in ./scrollAnchoring.
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustScrollPositionOnItemSizeChange
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, delta, instance) => {
+      const pin = prependPinRef.current
+      if (pin && instance.measurementsCache[pin.index]?.key === pin.key) {
+        if (item.index < pin.index) return true
+      }
+      return shouldAdjustScrollPositionOnItemSizeChange(item, delta, instance)
+    }
 
     // `clientHeight === 0` means the viewport cannot be measured (hidden panel,
     // happy-dom). Fall back to the un-virtualized rendering instead of an empty
     // list; real browsers with a visible panel always take the fast path.
     const canVirtualize = scrollElement !== null && viewportHeight > 0
+
+    // ---- Older pages of a log window ----
+    const rowsRef = useRef(rows)
+    rowsRef.current = rows
+    const olderHistoryRef = useRef(olderHistory)
+    olderHistoryRef.current = olderHistory
+    const anchorRef = useRef<ScrollAnchor | null>(null)
+
+    const captureAnchor = useCallback(() => {
+      anchorRef.current = canVirtualize && scrollElement
+        ? findScrollAnchor(virtualizer.measurementsCache, rowsRef.current, scrollElement.scrollTop)
+        : null
+    }, [canVirtualize, scrollElement, virtualizer])
+
+    // Scrolling within one viewport of the log's top loads the previous page,
+    // once the reader has scrolled, touched or used a key here. Scroll events
+    // also come from the view landing at the bottom when a task opens, from
+    // rows being measured and from prepends; before the reader acts they never
+    // load, so opening a task downloads the tail alone. After a failure only
+    // the retry button loads again.
+    const readerActedRef = useRef(false)
+    useEffect(() => {
+      if (!scrollElement) return
+      const handleScroll = () => {
+        captureAnchor()
+        const history = olderHistoryRef.current
+        const root = rootRef.current
+        if (!readerActedRef.current || !history?.hasOlder || history.isLoading || history.error || !root) return
+        const scrolledPastTop = scrollElement.getBoundingClientRect().top - root.getBoundingClientRect().top
+        if (scrolledPastTop < scrollElement.clientHeight) history.load()
+      }
+      // The reader taking over also ends the pin of the last prepend.
+      const handleReaderInput = () => {
+        readerActedRef.current = true
+        prependPinRef.current = null
+      }
+      scrollElement.addEventListener('scroll', handleScroll, { passive: true })
+      scrollElement.addEventListener('wheel', handleReaderInput, { passive: true })
+      scrollElement.addEventListener('touchstart', handleReaderInput, { passive: true })
+      scrollElement.addEventListener('pointerdown', handleReaderInput, { passive: true })
+      window.addEventListener('keydown', handleReaderInput)
+      return () => {
+        scrollElement.removeEventListener('scroll', handleScroll)
+        scrollElement.removeEventListener('wheel', handleReaderInput)
+        scrollElement.removeEventListener('touchstart', handleReaderInput)
+        scrollElement.removeEventListener('pointerdown', handleReaderInput)
+        window.removeEventListener('keydown', handleReaderInput)
+      }
+    }, [captureAnchor, scrollElement])
+
+    // A prepended page (the window's offset went down) keeps the row that was
+    // at the top of the viewport where it was. The virtualizer gets the new
+    // scroll offset in this render, before it picks the rows to draw, so the
+    // rows on screen stay mounted (their local state, such as an expanded tool
+    // output, survives) and the first painted frame is already in place. The
+    // DOM follows in the layout effect below. The new rows start at their
+    // estimated heights and are compensated when measured (the pin above).
+    // Repeating this in a second render pass (StrictMode) sets the same values.
+    const windowOffset = olderHistory?.offset
+    const previousWindowOffsetRef = useRef(windowOffset)
+    const restoreScrollRef = useRef(false)
+    const previousWindowOffset = previousWindowOffsetRef.current
+    if (
+      windowOffset !== undefined
+      && previousWindowOffset !== undefined
+      && windowOffset < previousWindowOffset
+      && canVirtualize
+      && scrollElement
+      && anchorRef.current
+    ) {
+      const anchor = anchorRef.current
+      const indexByKey = new Map(rows.map((row, index) => [row.key, index]))
+      const kept = anchor.rows.find((candidate) => indexByKey.has(candidate.key))
+      // Brings the virtualizer's measurements up to this render's rows.
+      virtualizer.getTotalSize()
+      const index = kept ? indexByKey.get(kept.key) ?? -1 : -1
+      const item = index >= 0 ? virtualizer.measurementsCache[index] : undefined
+      if (kept && item) {
+        const coordinates = virtualizer as unknown as VirtualizerScrollState
+        coordinates.scrollOffset = Math.max(0, item.start - (kept.start - anchor.scrollTop))
+        coordinates.scrollAdjustments = 0
+        prependPinRef.current = { key: kept.key, index }
+        restoreScrollRef.current = true
+      }
+    }
+
+    useLayoutEffect(() => {
+      previousWindowOffsetRef.current = windowOffset
+      if (!restoreScrollRef.current) return
+      restoreScrollRef.current = false
+      if (!scrollElement) return
+      // Rows measured while this commit mounted them may already have moved
+      // the element (`scrollAdjustments`); this lands on the same position.
+      const coordinates = virtualizer as unknown as VirtualizerScrollState
+      scrollElement.scrollTop = (coordinates.scrollOffset ?? 0) + coordinates.scrollAdjustments
+      // The virtualizer learns positions from scroll events, and its debounced
+      // "scroll ended" callback reports the last position an event showed it.
+      // The browser fires the event for this write only on the next frame; if
+      // that callback ran first, it would move the list back to the position
+      // from before the prepend. Reporting the write before any timer can run
+      // closes that gap (the browser's own event later repeats the same value).
+      const element = scrollElement
+      queueMicrotask(() => element.dispatchEvent(new Event('scroll')))
+    })
+
+    // Track the anchor after every commit; scrolling updates it too.
+    useLayoutEffect(() => {
+      captureAnchor()
+    })
 
     // 暴露 scrollToBottom 给父组件（仅在传入 scrollElementRef 时有效）
     useImperativeHandle(ref, () => ({
@@ -1380,6 +1613,8 @@ const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
 
     const renderRow = useCallback((row: VirtualRow): React.ReactNode => {
       switch (row.kind) {
+        case 'older':
+          return olderHistory ? <OlderHistoryRow history={olderHistory} /> : null
         case 'user':
           return (
             <UserMessage
@@ -1411,6 +1646,7 @@ const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
       downloadSessionId,
       durationFor,
       expandedTurns,
+      olderHistory,
       onOpenPreviewUrl,
       onOpenVisualization,
       onOpenWorkspaceFile,
@@ -1442,7 +1678,12 @@ const LogStreamView = forwardRef<LogStreamHandle, LogStreamProps>(
           item size cache (keyed by row key) still survives the switch.
         */}
         {canVirtualize ? (
-          <div key="virtualized" style={{ height: virtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
+          <div
+            key="virtualized"
+            // Rows are placed with `top`, and prepends are anchored by hand;
+            // keep the browser's own scroll anchoring out of it.
+            style={{ height: virtualizer.getTotalSize(), width: '100%', position: 'relative', overflowAnchor: 'none' }}
+          >
             {virtualItems.map((virtualItem) => {
               const row = rows[virtualItem.index]
               if (!row) return null

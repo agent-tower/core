@@ -14,6 +14,10 @@
  *   version always holds the last write of a turn.
  * - Full tool outputs for the light view's omitted entries come from a
  *   short-lived parsed copy, so expanding several items in a row parses once.
+ * - Log windows (`GET /sessions/:id/logs/window`, see output/log-window.ts)
+ *   slice the live snapshot, or the parsed copy of a persisted one. A
+ *   persisted tail answer is cached per version and tail size like the light
+ *   view; older pages reuse the parsed copy while it lives.
  *
  * Callers pass the database client (the global one, a service's injected
  * one or an interactive transaction); the reader never imports one itself.
@@ -25,15 +29,18 @@ import {
 } from '@agent-tower/shared';
 import { sessionMsgStoreManager, type MsgStore } from '../output/msg-store.js';
 import { findEntryContents, toLightConversation, type LogEntryContent, type LogEntryContentRequest } from '../output/log-view.js';
+import { buildLogWindow, type LogWindowRequest } from '../output/log-window.js';
 import type { NormalizedConversation, NormalizedEntry } from '../output/types.js';
 import type { Prisma } from '@prisma/client';
 
 /** A Prisma client or an interactive transaction's client. */
 export type SessionLogDb = Pick<Prisma.TransactionClient, 'session'>;
 
-/** Characters of cached light views and block text kept across all sessions. */
+/** Characters of cached light views, tail windows and block text kept across all sessions. */
 const PERSISTED_CACHE_CHAR_BUDGET = 24 * 1024 * 1024;
-/** Parsed snapshots kept for entry-content reads. */
+/** Tail sizes cached per session version; clients use one or two. */
+const PERSISTED_TAIL_SIZES = 4;
+/** Parsed snapshots kept for entry-content reads and older log pages. */
 const PARSED_CACHE_SIZE = 2;
 const PARSED_CACHE_TTL_MS = 60_000;
 
@@ -48,6 +55,8 @@ interface PersistedCacheEntry {
   version: number;
   light?: string;
   blockIndex?: TranslationBlockIndex;
+  /** Serialized tail windows by tail size, least recently used first. */
+  tails?: Map<number, string>;
   chars: number;
 }
 
@@ -55,6 +64,8 @@ interface ParsedEntry {
   version: number;
   conversation: NormalizedConversation;
   usedAt: number;
+  /** Drops the entry once it has not been used for `PARSED_CACHE_TTL_MS`. */
+  expiry?: ReturnType<typeof setTimeout>;
 }
 
 type LogVersionRow = { updatedAt: Date };
@@ -83,6 +94,12 @@ function blockIndexChars(index: TranslationBlockIndex): number {
   let chars = 0;
   for (const block of index.blocks.values()) chars += block.content.length + 64;
   return chars + index.parents.size * 64;
+}
+
+function tailChars(tails: Map<number, string> | undefined): number {
+  let chars = 0;
+  for (const json of tails?.values() ?? []) chars += json.length;
+  return chars;
 }
 
 /** Corrupt snapshots read as empty, matching the previous route behavior. */
@@ -137,15 +154,36 @@ export class SessionLogReader {
     if (!row) return null;
     const store = sessionMsgStoreManager.get(sessionId);
     if (store) return findEntryContents(store.getSnapshot().entries, requests);
-    const version = row.updatedAt.getTime();
-    const parsed = this.parsed.get(sessionId);
-    if (parsed && parsed.version === version) {
-      parsed.usedAt = Date.now();
-      return findEntryContents(parsed.conversation.entries, requests);
-    }
+    const parsed = this.useParsed(sessionId, row.updatedAt.getTime());
+    if (parsed) return findEntryContents(parsed.conversation.entries, requests);
     const loaded = await this.loadPersisted(db, sessionId);
     if (!loaded) return [];
     return findEntryContents(loaded.conversation.entries, requests);
+  }
+
+  /**
+   * One log window as JSON; `null` when the session does not exist. A session
+   * with neither a live store nor a stored log answers an empty window.
+   */
+  async readLogWindow(db: SessionLogDb, sessionId: string, request: LogWindowRequest): Promise<string | null> {
+    const row = await this.versionRow(db, sessionId);
+    if (!row) return null;
+    const store = sessionMsgStoreManager.get(sessionId);
+    // `getSnapshot()` copies only the entries array; buildLogWindow maps the
+    // window alone and leaves the shared entry objects untouched.
+    if (store) return JSON.stringify(buildLogWindow(store.getSnapshot(), request));
+
+    const version = row.updatedAt.getTime();
+    const tail = request.kind === 'tail' ? request.size : undefined;
+    if (tail !== undefined) {
+      const cached = this.persistedTail(sessionId, version, tail);
+      if (cached !== undefined) return cached;
+    }
+    const source = this.useParsed(sessionId, version) ?? await this.loadPersisted(db, sessionId);
+    if (!source) return JSON.stringify(buildLogWindow({ entries: [], seq: 0 }, request));
+    const json = JSON.stringify(buildLogWindow(source.conversation, request));
+    if (tail !== undefined) this.storePersisted(sessionId, source.version, { tail: { size: tail, json } });
+    return json;
   }
 
   /**
@@ -178,7 +216,7 @@ export class SessionLogReader {
   clear(): void {
     this.persisted.clear();
     this.persistedChars = 0;
-    this.parsed.clear();
+    for (const sessionId of [...this.parsed.keys()]) this.dropParsed(sessionId);
     this.loads = new WeakMap();
   }
 
@@ -220,19 +258,56 @@ export class SessionLogReader {
   private rememberParsed(sessionId: string, version: number, conversation: NormalizedConversation): void {
     const now = Date.now();
     for (const [id, entry] of this.parsed) {
-      if (now - entry.usedAt > PARSED_CACHE_TTL_MS) this.parsed.delete(id);
+      if (now - entry.usedAt > PARSED_CACHE_TTL_MS) this.dropParsed(id);
     }
-    this.parsed.delete(sessionId);
-    this.parsed.set(sessionId, { version, conversation, usedAt: now });
+    this.dropParsed(sessionId);
+    const entry: ParsedEntry = { version, conversation, usedAt: now };
+    this.parsed.set(sessionId, entry);
     while (this.parsed.size > PARSED_CACHE_SIZE) {
       const oldest = this.parsed.keys().next().value as string;
-      this.parsed.delete(oldest);
+      this.dropParsed(oldest);
     }
-    const timer = setTimeout(() => {
-      const entry = this.parsed.get(sessionId);
-      if (entry && Date.now() - entry.usedAt >= PARSED_CACHE_TTL_MS) this.parsed.delete(sessionId);
+    this.armParsedExpiry(sessionId, entry);
+  }
+
+  /** The parsed copy of this version, if still held; each use extends its life. */
+  private useParsed(sessionId: string, version: number): ParsedEntry | undefined {
+    const entry = this.parsed.get(sessionId);
+    if (!entry || entry.version !== version) return undefined;
+    entry.usedAt = Date.now();
+    this.armParsedExpiry(sessionId, entry);
+    return entry;
+  }
+
+  /**
+   * (Re)starts the entry's expiry timer, so a copy that stays in use (paging
+   * through an old conversation) is released one TTL after its last use
+   * rather than at the next parse of another session.
+   */
+  private armParsedExpiry(sessionId: string, entry: ParsedEntry): void {
+    if (entry.expiry) clearTimeout(entry.expiry);
+    entry.expiry = setTimeout(() => {
+      if (this.parsed.get(sessionId) === entry && Date.now() - entry.usedAt >= PARSED_CACHE_TTL_MS) this.dropParsed(sessionId);
     }, PARSED_CACHE_TTL_MS + 1000);
-    timer.unref?.();
+    entry.expiry.unref?.();
+  }
+
+  private dropParsed(sessionId: string): void {
+    const entry = this.parsed.get(sessionId);
+    if (!entry) return;
+    if (entry.expiry) clearTimeout(entry.expiry);
+    this.parsed.delete(sessionId);
+  }
+
+  private persistedTail(sessionId: string, version: number, size: number): string | undefined {
+    const tails = this.persistedEntry(sessionId, version)?.tails;
+    const json = tails?.get(size);
+    if (tails && json !== undefined) {
+      // Refresh LRU order among the version's tail sizes.
+      tails.delete(size);
+      tails.set(size, json);
+    }
+    return json;
   }
 
   private persistedEntry(sessionId: string, version: number): PersistedCacheEntry | undefined {
@@ -248,7 +323,11 @@ export class SessionLogReader {
     return entry;
   }
 
-  private storePersisted(sessionId: string, version: number, value: { light?: string; blockIndex?: TranslationBlockIndex }): void {
+  private storePersisted(
+    sessionId: string,
+    version: number,
+    value: { light?: string; blockIndex?: TranslationBlockIndex; tail?: { size: number; json: string } },
+  ): void {
     let entry = this.persisted.get(sessionId);
     if (entry && entry.version !== version) {
       // A newer write may already be cached; never let an older read replace it.
@@ -260,7 +339,15 @@ export class SessionLogReader {
     this.persistedChars -= entry.chars;
     if (value.light !== undefined) entry.light = value.light;
     if (value.blockIndex !== undefined) entry.blockIndex = value.blockIndex;
-    entry.chars = (entry.light?.length ?? 0) + (entry.blockIndex ? blockIndexChars(entry.blockIndex) : 0);
+    if (value.tail !== undefined) {
+      const tails = entry.tails ?? (entry.tails = new Map());
+      tails.delete(value.tail.size);
+      tails.set(value.tail.size, value.tail.json);
+      while (tails.size > PERSISTED_TAIL_SIZES) tails.delete(tails.keys().next().value as number);
+    }
+    entry.chars = (entry.light?.length ?? 0)
+      + (entry.blockIndex ? blockIndexChars(entry.blockIndex) : 0)
+      + tailChars(entry.tails);
     this.persisted.delete(sessionId);
     this.persisted.set(sessionId, entry);
     this.persistedChars += entry.chars;
