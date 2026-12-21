@@ -84,11 +84,16 @@ function createProvider(input: Parameters<typeof createRawProvider>[0]) {
 }
 
 describe('Codex Provider runtime connection snapshots', () => {
-  it.each(['ASK', 'AUTO_SANDBOX'] as const)('launches %s app-server with model, effort, authentication and MCP config on initial and resume paths', async executionPermission => {
+  it.each([
+    ['ASK', 'gpt-6-sol', 'ultra'],
+    ['AUTO_SANDBOX', 'gpt-6-sol', 'ultra'],
+    ['ASK', 'gpt-6.3-astra', 'persistent'],
+    ['AUTO_SANDBOX', 'gpt-6.3-astra', 'persistent'],
+  ] as const)('launches %s app-server with %s, %s, authentication and MCP config on initial and resume paths', async (executionPermission, model, effort) => {
     const refresh = vi.spyOn(codexAskCapabilities, 'refreshCodexCliSupport').mockResolvedValue({ supported: true, executable: '/verified/codex' });
     const support = vi.spyOn(codexAskCapabilities, 'cachedCodexCliSupport').mockReturnValue({ supported: true, executable: '/verified/codex' });
-    const executor = new CodexExecutor({ executionPermission, model: 'gpt-6-sol', fastMode: true,
-      settings: 'model_reasoning_effort="ultra"\n[mcp_servers.agent-tower]\ncommand="tower-mcp"',
+    const executor = new CodexExecutor({ executionPermission, model, fastMode: true,
+      settings: `model_reasoning_effort="${effort}"\n[mcp_servers.agent-tower]\ncommand="tower-mcp"`,
       cmd: { env: { AUTH_VALUE: 'credential' } } });
     const spawn = vi.spyOn(executor as any, 'spawnWithDuplex').mockResolvedValueOnce({}).mockResolvedValueOnce({});
     try {
@@ -98,7 +103,7 @@ describe('Codex Provider runtime connection snapshots', () => {
       for (const call of spawn.mock.calls as any[]) {
         const parts = call[1];
         expect(parts.program).toBe('/verified/codex');
-        expect(parts.args).toEqual(expect.arrayContaining(['app-server', '--listen', 'stdio://', 'approval_policy=on-request', `approvals_reviewer=${executionPermission === 'ASK' ? 'user' : 'auto_review'}`, 'sandbox_mode=workspace-write', 'model="gpt-6-sol"', 'model_reasoning_effort="ultra"', 'service_tier="fast"', 'mcp_servers.agent-tower.env.AGENT_TOWER_SESSION_ID="session"']));
+        expect(parts.args).toEqual(expect.arrayContaining(['app-server', '--listen', 'stdio://', 'approval_policy=on-request', `approvals_reviewer=${executionPermission === 'ASK' ? 'user' : 'auto_review'}`, 'sandbox_mode=workspace-write', `model="${model}"`, `model_reasoning_effort="${effort}"`, 'service_tier="fast"', 'mcp_servers.agent-tower.env.AGENT_TOWER_SESSION_ID="session"']));
         expect(parts.args).not.toContain('exec'); expect(parts.args).not.toContain('--model');
         if (executionPermission === 'AUTO_SANDBOX') {
           expect(parts.args).toEqual(expect.arrayContaining([
@@ -106,7 +111,9 @@ describe('Codex Provider runtime connection snapshots', () => {
           ]));
         }
       }
-      expect(JSON.parse(initial.initialInput!).input[0].text).toBe('task');
+      for (const child of [initial, follow]) {
+        expect(JSON.parse(child.initialInput!)).toMatchObject({ model, reasoningEffort: effort, input: [{ text: 'task' }] });
+      }
       expect(JSON.parse(initial.initialInput!).resumeThreadId).toBeUndefined();
       expect(JSON.parse(follow.initialInput!).resumeThreadId).toBe('native-thread');
       expect(inspectRuntime(executor).env.AUTH_VALUE).toBe('credential');
@@ -176,7 +183,8 @@ describe('Codex Provider runtime connection snapshots', () => {
   it.each([
     ['gpt-6-sol', 'ultra'],
     ['gpt-6-luna', 'max'],
-  ])('passes %s effort %s through Codex CLI arguments', (model, effort) => {
+    ['gpt-6.3-astra', 'persistent'],
+  ])('passes %s effort %s through Codex exec and resume arguments', async (model, effort) => {
     const provider = createProvider({
       name: `${model} ${effort}`,
       agentType: AgentType.CODEX,
@@ -185,8 +193,23 @@ describe('Codex Provider runtime connection snapshots', () => {
       settings: `model_reasoning_effort = "${effort}"\n`,
       isDefault: false,
     });
-    const runtime = inspectRuntime(getExecutorByProvider(provider.id)!);
-    expect(runtime.args).toContain(`model_reasoning_effort="${effort}"`);
+    const executor = getExecutorByProvider(provider.id)!;
+    const spawn = vi.spyOn(executor as unknown as { spawnWithStdin: (...args: unknown[]) => Promise<unknown> }, 'spawnWithStdin')
+      .mockResolvedValue({ pid: 1 });
+    const config = { workingDir: tmpDir, prompt: 'task', env: ExecutionEnv.default(tmpDir).set('PATH', tmpDir) };
+    await executor.spawn(config);
+    await executor.spawnFollowUp!(config, 'native-thread');
+    expect(spawn).toHaveBeenCalledTimes(2);
+    for (const [index, [, parts, prompt]] of spawn.mock.calls.entries()) {
+      const { args } = parts as { args: string[] };
+      expect(args.slice(0, args.indexOf('exec'))).toEqual(expect.arrayContaining([
+        '--model', model, '-c', `model_reasoning_effort="${effort}"`,
+      ]));
+      expect(args.slice(args.indexOf('exec'))).toEqual(index === 0
+        ? ['exec', '--json', '--skip-git-repo-check', '-']
+        : ['exec', 'resume', '--json', '--skip-git-repo-check', 'native-thread', '-']);
+      expect(prompt).toBe('task');
+    }
   });
 
   it.each([

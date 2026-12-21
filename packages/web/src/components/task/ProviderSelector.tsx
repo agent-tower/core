@@ -8,7 +8,7 @@ import { getProviderStartIssue, getSelectedProviderStartIssue } from '@/componen
 import { EXECUTION_PERMISSION_LABELS } from '@/components/provider/ExecutionPermissionSelector'
 import { useI18n } from '@/lib/i18n'
 import { RuntimeType } from '@agent-tower/shared'
-import { isProviderEnabled } from '@/lib/provider-selection'
+import { isProviderEnabled, providerChoiceLabel } from '@/lib/provider-selection'
 
 interface ProviderSelectorProps {
   providers: ProviderWithAvailability[]
@@ -39,7 +39,7 @@ export function ProviderSelector({
   const currentProvider = providers.find(
     (p) => p.provider.id === currentProviderId
   )
-  const currentName = currentProvider?.provider.name ? truncateMiddle(currentProvider.provider.name, 12) : agentType
+  const currentName = currentProvider?.provider.name ? truncateMiddle(providerChoiceLabel(currentProvider.provider, true), 12) : agentType
   const currentIssue = getSelectedProviderStartIssue(providers, currentProviderId)
   const currentDetails = currentIssue ? (
     <span role="alert" className="block break-words text-xs leading-snug text-destructive-ink">
@@ -71,7 +71,7 @@ export function ProviderSelector({
             size: 'sm',
             className: 'group max-w-full gap-1 px-2 text-muted-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
           })}
-          title={`Provider: ${currentProvider?.provider.name ?? agentType} (click to change)`}
+          title={`Provider: ${currentProvider ? providerChoiceLabel(currentProvider.provider) : agentType} (click to change)`}
         >
           <AgentLogo agentType={currentProvider?.provider.agentType ?? agentType} className="size-3.5" />
           <span className="min-w-0 truncate">{currentName}</span>
@@ -100,7 +100,7 @@ export function ProviderSelector({
                   className={cn('items-start', issue && 'cursor-not-allowed text-muted-foreground data-[highlighted]:text-muted-foreground')}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate">{item.provider.name}</span>
+                    <span className="truncate">{providerChoiceLabel(item.provider)}</span>
                     {item.provider.isDefault && (
                       <span className="shrink-0 text-xs font-normal text-muted-foreground">{t('(默认)')}</span>
                     )}

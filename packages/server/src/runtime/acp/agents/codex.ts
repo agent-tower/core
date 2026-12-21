@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
 import { AgentType } from '@agent-tower/shared';
+import { readCodexModel, readCodexReasoningEffort } from '../../../services/codex-model-capabilities.service.js';
 import { which } from '../../../utils/index.js';
 import { AgentRuntimeError } from '../../errors.js';
 import { projectCodexAcpProvider, withCodexCliUserAgent } from '../codex-provider-config.js';
@@ -12,7 +13,7 @@ import {
   normalizeAcpToolFrame,
 } from './tool-frame-normalizer.js';
 import { resolveBundledCodexEntrypoint } from './executable-resolution.js';
-import type { AcpAgentDefinition } from './types.js';
+import type { AcpAgentDefinition, AcpAgentProfile, AcpSessionConfiguration } from './types.js';
 
 const require = createRequire(import.meta.url);
 
@@ -118,20 +119,80 @@ export const codexAcpAgentDefinition: AcpAgentDefinition = {
         modeId,
       });
     }
-    if (profile.fastMode === undefined) return;
-    const option = response.configOptions?.find(candidate => candidate.id === 'fast-mode');
-    if (!option) return;
-    const value = option.type === 'boolean'
-      ? profile.fastMode
-      : profile.fastMode ? 'on' : 'off';
-    if (option.currentValue === value) return;
-    await context.request(acp.methods.agent.session.setConfigOption, {
-      sessionId,
-      configId: option.id,
-      value,
-    });
+    let options = response.configOptions ?? [];
+    const option = options.find(candidate => candidate.id === 'fast-mode');
+    if (profile.fastMode !== undefined && option) {
+      const value = option.type === 'boolean'
+        ? profile.fastMode
+        : profile.fastMode ? 'on' : 'off';
+      if (option.currentValue !== value) {
+        const params: acp.SetSessionConfigOptionRequest = typeof value === 'boolean'
+          ? { sessionId, configId: option.id, type: 'boolean', value }
+          : { sessionId, configId: option.id, value };
+        const updated = await context.request(acp.methods.agent.session.setConfigOption, params);
+        options = updated.configOptions ?? [];
+      }
+    }
+    if (response.restored && !profile.effort && options.some(candidate =>
+      candidate.id === 'reasoning_effort' && candidate.currentValue === 'persistent')) {
+      throw new AgentRuntimeError('provider_config_invalid', 'session',
+        'Codex ACP restored Persistent mode. Select an explicit reasoning effort or start a new session.', false);
+    }
+    const configuration = codexTurnConfiguration(context, sessionId, options, profile);
+    await configuration.prepareTurn();
+    return configuration;
   },
 };
+
+function codexTurnConfiguration(
+  context: acp.ClientContext,
+  sessionId: string,
+  options: acp.SessionConfigOption[],
+  profile: AcpAgentProfile,
+): AcpSessionConfiguration {
+  // Keep permission, connection and environment bound to the launch. Only reconcile
+  // transitions into/out of Persistent when the same provider is edited in place.
+  let persistent = false;
+  let priorEffort: string | undefined;
+  return {
+    updateOptions(next) { options = next; },
+    async prepareTurn(provider) {
+      const effort = provider ? readCodexReasoningEffort(provider) : profile.effort;
+      const option = options.find(candidate => candidate.id === 'reasoning_effort');
+      if (!persistent && effort !== 'persistent' && !(effort && option?.currentValue === 'persistent')) return;
+
+      const choices = option?.type === 'select'
+        ? option.options.flatMap(choice => 'options' in choice ? choice.options : [choice]).map(choice => choice.value)
+        : [];
+      const target = effort ?? (priorEffort && choices.includes(priorEffort) ? priorEffort : 'medium');
+      if (option?.type !== 'select' || !choices.includes(target)) {
+        throw new AgentRuntimeError('reasoning_effort_unsupported', 'session',
+          `Codex ACP did not advertise the requested '${target}' reasoning effort for this model.`, false);
+      }
+      const model = provider ? readCodexModel(provider) : profile.model;
+      const currentModel = options.find(candidate => candidate.id === 'model')?.currentValue;
+      if ((model && model !== currentModel) || (effort === 'persistent' && !model)) {
+        throw new AgentRuntimeError('provider_config_invalid', 'session',
+          'Codex ACP did not confirm the model selected for Persistent mode. Start a new session with the selected model.', false);
+      }
+      if (target === 'persistent' && !persistent && option.currentValue !== 'persistent') {
+        priorEffort = option.currentValue;
+      }
+      if (option.currentValue !== target) {
+        const updated = await context.request(acp.methods.agent.session.setConfigOption, {
+          sessionId, configId: option.id, value: target,
+        });
+        options = updated.configOptions ?? [];
+        if (options.find(candidate => candidate.id === option.id)?.currentValue !== target
+            || options.find(candidate => candidate.id === 'model')?.currentValue !== currentModel) {
+          throw new AgentRuntimeError('reasoning_effort_unconfirmed', 'session',
+            `Codex ACP did not confirm the requested '${target}' reasoning effort on the selected model.`, false);
+        }
+      }
+      persistent = target === 'persistent';
+    },
+  };
+}
 
 async function resolveSystemCodex(environment: NodeJS.ProcessEnv): Promise<string | undefined> {
   const searchEnvironment = { ...environment };

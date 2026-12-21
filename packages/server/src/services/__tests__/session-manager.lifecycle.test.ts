@@ -406,6 +406,68 @@ describe('SessionManager session status vs real process state', () => {
     } finally { stop(); }
   });
 
+  it('rechecks Persistent on the actual CLI at launch even when provider discovery is cached', async () => {
+    const { getCodexReasoningEffortOptions, resetCodexModelCatalogForTests } = await import('../codex-model-capabilities.service.js');
+    const provider = {
+      id: 'persistent-cli', name: 'Persistent CLI', agentType: AgentType.CODEX, runtimeType: RuntimeType.CLI,
+      executionPermission: 'FULL_ACCESS', config: { model: 'test-astra' }, settings: 'model_reasoning_effort = "persistent"',
+      env: {}, isDefault: false,
+    };
+    const { session } = await createSessionFixture({ providerId: provider.id });
+    getProviderByIdMock.mockReturnValue(provider);
+    const manager = new SessionManager(new EventBus());
+    const bin = fs.mkdtempSync(path.join(testDir, 'persistent-bin-'));
+    const executable = path.join(bin, 'codex');
+    const install = (effort: string) => {
+      const models = [{ slug: provider.config.model, supported_reasoning_levels: [{ effort }] }];
+      fs.writeFileSync(executable, `#!/bin/sh\necho '${JSON.stringify({ models })}'\n`, { mode: 0o755 });
+    };
+    vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`);
+    vi.stubEnv('CODEX_PATH', undefined);
+    resetCodexModelCatalogForTests();
+    try {
+      install('persistent');
+      expect((await getCodexReasoningEffortOptions(provider.config.model)).options).toContain('persistent');
+      install('low');
+      await expect(manager.start(session.id)).rejects.toThrow(/does not advertise Persistent/);
+      expect(spawnMock).not.toHaveBeenCalled();
+      expect(await prisma.executionProcess.count({ where: { sessionId: session.id } })).toBe(0);
+
+      install('persistent');
+      const next = await createSessionFixture({ providerId: provider.id });
+      spawnMock.mockResolvedValueOnce(spawnResultFor(new ControlledPty()));
+      await manager.start(next.session.id);
+      expect(getExecutorByProviderMock).toHaveBeenCalledWith(expect.objectContaining({ settings: provider.settings }));
+    } finally {
+      vi.unstubAllEnvs();
+      resetCodexModelCatalogForTests();
+      await manager.destroyAll();
+    }
+  });
+
+  it('keeps commit helpers at ordinary effort without rewriting the inherited Persistent provider', async () => {
+    const provider = {
+      id: 'persistent-helper', name: 'Persistent', agentType: AgentType.CODEX, runtimeType: RuntimeType.CLI,
+      executionPermission: 'FULL_ACCESS', config: { model: 'test-astra' }, env: {}, isDefault: false,
+      settings: '"model_reasoning_effort" = "persistent"\n[features]\nfast_mode = true',
+    };
+    getProviderByIdMock.mockReturnValue(provider);
+    const { session } = await createSessionFixture({ providerId: provider.id });
+    await prisma.session.update({ where: { id: session.id }, data: { purpose: SessionPurpose.COMMIT_MSG } });
+    const manager = new SessionManager(new EventBus());
+    spawnMock.mockResolvedValueOnce(spawnResultFor(new ControlledPty()));
+    try {
+      await manager.start(session.id);
+      const { parse } = await import('smol-toml');
+      expect(parse(getExecutorByProviderMock.mock.calls[0]![0].settings)).toEqual({
+        model_reasoning_effort: 'medium', features: { fast_mode: true },
+      });
+      expect(parse(provider.settings).model_reasoning_effort).toBe('persistent');
+    } finally {
+      await manager.destroyAll();
+    }
+  });
+
   it('rejects direct FULL_ACCESS startup under an injected restricted policy before opening a driver', async () => {
     const { ExecutionPermissionService } = await import('../execution-permission.service.js');
     const provider = { id: 'restricted-provider', name: 'Restricted', agentType: AgentType.CODEX, runtimeType: RuntimeType.ACP,

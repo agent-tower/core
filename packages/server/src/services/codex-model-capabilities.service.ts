@@ -7,6 +7,7 @@ import {
   type ProviderConfigDiagnostic,
 } from '@agent-tower/shared'
 import { which } from '../utils/index.js'
+import { buildWindowsCmdShimCommandLine } from '../utils/process-launch.js'
 
 const execFileAsync = promisify(execFile)
 const CODEX_FALLBACK_REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
@@ -50,6 +51,24 @@ export function parseCodexModelCatalog(stdout: string): Map<string, string[]> {
   return models
 }
 
+async function queryCatalog(executable: string, signal?: AbortSignal): Promise<Map<string, string[]>> {
+  // Match the executor's handling of the npm shim on Windows.
+  const shim = process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)
+  const args = ['debug', 'models']
+  const command = shim ? process.env.ComSpec || process.env.COMSPEC || 'cmd.exe' : executable
+  const commandArgs = shim
+    ? ['/d', '/s', '/c', `"${buildWindowsCmdShimCommandLine(executable, args)}"`]
+    : args
+  const result = await execFileAsync(command, commandArgs, {
+    signal,
+    timeout: 5_000,
+    maxBuffer: CODEX_CATALOG_MAX_BUFFER,
+    windowsHide: true,
+    windowsVerbatimArguments: shim,
+  })
+  return parseCodexModelCatalog(result.stdout)
+}
+
 async function loadCatalog(): Promise<CatalogCache> {
   const now = Date.now()
   if (catalogCache && catalogCache.expiresAt > now) return catalogCache
@@ -59,15 +78,10 @@ async function loadCatalog(): Promise<CatalogCache> {
     const configured = process.env.CODEX_PATH?.trim()
     const executable = configured || await which('codex')
     if (!executable) throw new Error('Codex executable was not found')
-    const result = await execFileAsync(executable, ['debug', 'models'], {
-      env: process.env,
-      timeout: 5_000,
-      maxBuffer: CODEX_CATALOG_MAX_BUFFER,
-      windowsHide: true,
-    })
+    const models = await queryCatalog(executable)
     const cache: CatalogCache = {
       expiresAt: Date.now() + CODEX_CATALOG_CACHE_TTL_MS,
-      models: parseCodexModelCatalog(String(result.stdout ?? '')),
+      models,
     }
     catalogCache = cache
     return cache
@@ -107,7 +121,7 @@ export async function getCodexReasoningEffortOptions(model?: string): Promise<{
     : { options: getCodexFallbackReasoningEfforts(), source: 'fallback' }
 }
 
-function readCodexModel(provider: Pick<Provider, 'config' | 'settings'>): string | undefined {
+export function readCodexModel(provider: Pick<Provider, 'config' | 'settings'>): string | undefined {
   const configModel = provider.config.model
   if (typeof configModel === 'string' && configModel.trim()) return configModel.trim()
   if (!provider.settings?.trim()) return undefined
@@ -119,7 +133,7 @@ function readCodexModel(provider: Pick<Provider, 'config' | 'settings'>): string
   }
 }
 
-function readCodexReasoningEffort(provider: Pick<Provider, 'settings'>): string | undefined {
+export function readCodexReasoningEffort(provider: Pick<Provider, 'settings'>): string | undefined {
   if (!provider.settings?.trim()) return undefined
   try {
     const parsed = parseToml(provider.settings) as Record<string, unknown>
@@ -129,6 +143,15 @@ function readCodexReasoningEffort(provider: Pick<Provider, 'settings'>): string 
   } catch {
     return undefined
   }
+}
+
+// exec has no session/config handshake. Check the CLI that will run this turn,
+// even if settings discovery cached a different installation or an older catalog.
+export async function supportsCodexCliPersistent(model: string, signal: AbortSignal): Promise<boolean> {
+  const executable = await which('codex', { timeoutMs: 3_000 })
+  if (!executable) return false
+  const models = await queryCatalog(executable, signal).catch(() => null)
+  return models?.get(model)?.includes('persistent') ?? false
 }
 
 export async function validateCodexReasoningEffort(

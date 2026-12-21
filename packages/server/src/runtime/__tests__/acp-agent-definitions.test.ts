@@ -363,6 +363,7 @@ describe('ACP Agent definitions', () => {
     expect(request).toHaveBeenCalledWith(acp.methods.agent.session.setConfigOption, {
       sessionId: 'codex-session-1',
       configId: 'fast-mode',
+      ...(type === 'boolean' ? { type } : {}),
       value: expectedValue,
     });
   });

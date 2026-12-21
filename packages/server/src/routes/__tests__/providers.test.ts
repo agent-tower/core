@@ -371,6 +371,76 @@ describe('provider routes', () => {
     await app.close();
   });
 
+  it.each([RuntimeType.CLI, RuntimeType.ACP])('round-trips Persistent only for an advertised Codex model on %s', async runtimeType => {
+    const catalog = { models: [
+      { slug: 'test-astra', supported_reasoning_levels: [{ effort: 'medium' }, { effort: 'persistent' }] },
+      { slug: 'test-sol', supported_reasoning_levels: [{ effort: 'medium' }] },
+    ] };
+    fs.writeFileSync(path.join(dataDir, 'bin', 'codex'), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(catalog)}'\n`, { mode: 0o755 });
+    const app = await createApp();
+    const draft = {
+      name: 'Persistent provider', agentType: AgentType.CODEX, runtimeType,
+      executionPermission: runtimeType === RuntimeType.CLI ? 'FULL_ACCESS' : 'ASK',
+      simplified: { model: 'test-astra', reasoningEffort: 'persistent' },
+    };
+    try {
+      const caps = await app.inject({ method: 'GET', url: '/api/providers/capabilities?agentType=CODEX&model=test-astra' });
+      expect(caps.json().CODEX.reasoningEffort.options).toEqual(['medium', 'persistent']);
+      const tested = await app.inject({ method: 'POST', url: '/api/providers/test', payload: draft });
+      expect(tested.json()).toMatchObject({ ok: true });
+      const created = await app.inject({ method: 'POST', url: '/api/providers', payload: draft });
+      expect(created.statusCode).toBe(201);
+      const { id } = created.json();
+      const detail = await app.inject({ method: 'GET', url: `/api/providers/${id}` });
+      expect(detail.json()).toMatchObject({
+        settings: 'model_reasoning_effort = "persistent"',
+        simplified: draft.simplified,
+        diagnostics: [],
+      });
+      const invalid = await app.inject({ method: 'PUT', url: `/api/providers/${id}`, payload: { simplified: { model: 'test-sol' } } });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json().diagnostics).toContainEqual(expect.objectContaining({ field: 'reasoningEffort', code: 'INVALID_ENUM' }));
+      expect(getProviderById(id)?.config.model).toBe('test-astra');
+      const disabled = await app.inject({
+        method: 'PUT', url: `/api/providers/${id}`, payload: { simplified: { model: 'test-sol', reasoningEffort: 'medium' } },
+      });
+      expect(disabled.statusCode).toBe(200);
+      expect(disabled.json().settings).toBe('model_reasoning_effort = "medium"');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('requires explicit catalog support for Persistent in advanced TOML, tests and backup imports', async () => {
+    const app = await createApp();
+    const provider = {
+      id: 'persistent-import', name: 'Persistent import', agentType: AgentType.CODEX, runtimeType: RuntimeType.ACP,
+      executionPermission: 'ASK', settings: 'model = "gpt-6.3-astra"\nmodel_reasoning_effort = "persistent"',
+    };
+    const backup = { version: 2, kind: 'provider-backup', mode: 'full', exportedAt: new Date().toISOString(), providers: [provider] };
+    try {
+      const invalid = { field: 'reasoningEffort', code: 'INVALID_ENUM' };
+      const tested = await app.inject({ method: 'POST', url: '/api/providers/test', payload: provider });
+      expect(tested.json()).toMatchObject({ ok: false, stage: 'validation', diagnostics: [invalid] });
+      const created = await app.inject({ method: 'POST', url: '/api/providers', payload: provider });
+      expect(created.statusCode).toBe(400);
+      for (const url of ['/api/providers/import/preview', '/api/providers/import']) {
+        const result = await app.inject({ method: 'POST', url, payload: backup });
+        expect(result.statusCode).toBe(400);
+        expect(result.json().diagnostics).toMatchObject([{ ...invalid, providerIndex: 0, providerId: provider.id }]);
+        expect(getProviderById(provider.id)).toBeFalsy();
+      }
+      const catalog = { models: [{ slug: 'gpt-6.3-astra', supported_reasoning_levels: [{ effort: 'persistent' }] }] };
+      fs.writeFileSync(path.join(dataDir, 'bin', 'codex'), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(catalog)}'\n`, { mode: 0o755 });
+      resetCodexModelCatalogForTests();
+      const imported = await app.inject({ method: 'POST', url: '/api/providers/import', payload: backup });
+      expect(imported.statusCode).toBe(200);
+      expect(getProviderById(provider.id)?.settings).toBe(provider.settings);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('rejects creating a hidden Minion Code provider', async () => {
     const app = await createApp();
     const response = await app.inject({

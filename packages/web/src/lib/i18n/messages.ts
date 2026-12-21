@@ -1167,6 +1167,12 @@ export const messages: Record<AppLocale, Record<string, string>> = {
     '取消替换': 'Cancel replacement',
     '确定清除此 API Key？': 'Clear this API key?',
     '思考强度': 'Reasoning Effort',
+    'Persistent 模式': 'Persistent mode',
+    'Codex 可在同一轮中持续处理任务并检查结果，可能消耗更多额度。':
+      'Codex can keep working and checking results in a single turn. This can use more tokens.',
+    '关闭 Persistent 模式后的思考强度': 'Reasoning effort when Persistent mode is off',
+    '当前模型或运行环境不支持 Persistent 模式。请选择支持的模型或关闭此模式。':
+      'This model or runtime does not support Persistent mode. Choose a supported model or turn the mode off.',
     '跟随 CLI': 'Use CLI default',
     '更高效': 'More efficient',
     '更智能': 'More capable',

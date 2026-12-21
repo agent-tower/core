@@ -76,7 +76,8 @@ export function SegmentedEffortSlider({
             disabled={disabled}
             onCheckedChange={(checked) => {
               if (checked) onChange('')
-              else onChange(lastExplicitValue.current ?? options.find(option => option.value === 'medium')?.value ?? options[0]?.value ?? '')
+              else onChange(options.find(option => option.value === lastExplicitValue.current)?.value
+                ?? options.find(option => option.value === 'medium')?.value ?? options[0]?.value ?? '')
             }}
             aria-label={followCliLabel}
           />

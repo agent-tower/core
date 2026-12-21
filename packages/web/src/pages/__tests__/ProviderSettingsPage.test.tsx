@@ -15,8 +15,12 @@ const hookMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/hooks/use-providers', () => ({
-  useProviderCapabilities: () => ({ data: Object.fromEntries(Object.entries(PROVIDER_CAPABILITIES).map(([agent, capability]) => [agent, {
-    ...capability, executionPermissionOptions: {
+  useProviderCapabilities: (_agentType: AgentType, model?: string) => ({ data: Object.fromEntries(Object.entries(PROVIDER_CAPABILITIES).map(([agent, capability]) => [agent, {
+    ...capability,
+    reasoningEffort: agent === AgentType.CODEX && model === 'test-persistent'
+      ? { ...capability.reasoningEffort, options: ['low', 'medium', 'high', 'ultra', 'persistent'] }
+      : capability.reasoningEffort,
+    executionPermissionOptions: {
       CLI: [{ mode: 'ASK', supported: false, authorized: true, selectable: false, reasons: [{ code: 'RUNTIME_MODE_UNSUPPORTED', message: 'Use ACP for approval' }] }, { mode: 'AUTO_SANDBOX', supported: false, authorized: true, selectable: false, reasons: [{ code: 'CAPABILITY_UNVERIFIED', message: 'Sandbox not verified' }] }, { mode: 'FULL_ACCESS', supported: true, authorized: true, selectable: true, reasons: [] }],
       ACP: ['ASK', 'AUTO_SANDBOX', 'FULL_ACCESS'].map(mode => ({ mode, supported: true, authorized: true, selectable: true, reasons: [] })),
     },
@@ -122,6 +126,10 @@ function findWebsocketSwitch(): HTMLButtonElement | null {
 
 function findFastModeControl(): HTMLButtonElement | null {
   return document.querySelector('[data-fast-mode-control] button')
+}
+
+function persistentSwitch(): HTMLButtonElement | null {
+  return document.querySelector('[role="switch"][aria-label="Persistent 模式"]')
 }
 
 afterEach(() => {
@@ -271,6 +279,76 @@ describe('ProviderFormModal draft test invalidation', () => {
 
     expect(fastModeControl?.textContent).toContain('Fast')
     expect(document.querySelector('[data-provider-test-result]')).toBeNull()
+  })
+
+  it.each([RuntimeType.CLI, RuntimeType.ACP])('switches Persistent separately from ordinary %s effort and restores the previous choice', runtimeType => {
+    const save = vi.fn()
+    const settings = 'model_reasoning_effort = "high" # preserve\n[profile.work]\nmodel_reasoning_effort = "low"'
+    renderModal(initialCodexData({
+      runtimeType, settings, config: { model: 'test-persistent' },
+      simplified: { model: 'test-persistent', reasoningEffort: 'high' },
+    }), save)
+
+    const slider = document.querySelector<HTMLElement>('[role="slider"]')!
+    const follow = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="跟随 CLI"]')!
+    expect(slider.getAttribute('aria-valuemax')).toBe('3')
+    expect(persistentSwitch()?.getAttribute('aria-checked')).toBe('false')
+    expect(document.body.textContent).toContain('可能消耗更多额度')
+    const request = beginTest()
+    act(() => persistentSwitch()!.click())
+    act(() => request.onSuccess(successfulResult))
+    expect(document.querySelector('[data-provider-test-result]')).toBeNull()
+    expect(persistentSwitch()?.getAttribute('aria-checked')).toBe('true')
+    expect(slider.getAttribute('aria-disabled')).toBe('true')
+    expect(follow.disabled).toBe(true)
+    act(() => slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+    act(() => findButton('保存 Provider').click())
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      settings: settings.replace('"high"', '"persistent"'),
+      simplified: { reasoningEffort: 'persistent' },
+    }))
+    act(() => persistentSwitch()!.click())
+    expect(slider.getAttribute('aria-valuetext')).toBe('高, high')
+    expect(slider.getAttribute('aria-disabled')).toBe('false')
+    expect(follow.disabled).toBe(false)
+    act(() => findButton('保存 Provider').click())
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ settings, simplified: { reasoningEffort: 'high' } }))
+  })
+
+  it('reads Persistent from advanced TOML and blocks an incompatible model until the mode is turned off', () => {
+    renderModal(initialCodexData())
+    expect(persistentSwitch()).toBeNull()
+    act(() => findButton('高级配置').click())
+    const settings = document.querySelectorAll('textarea')[1]!
+    changeTextInput(settings, 'model = "test-persistent"\nmodel_reasoning_effort = "persistent"')
+    expect(persistentSwitch()?.getAttribute('aria-checked')).toBe('true')
+    expect(findButton('保存 Provider').disabled).toBe(false)
+    changeTextInput(document.querySelector<HTMLInputElement>('#provider-model')!, 'unsupported')
+    expect(document.body.textContent).toContain('不支持 Persistent 模式')
+    expect(findButton('测试配置').disabled).toBe(true)
+    expect(findButton('保存 Provider').disabled).toBe(true)
+    expect(settings.value).toContain('model_reasoning_effort = "persistent"')
+    act(() => persistentSwitch()!.click())
+    expect(settings.value).not.toContain('model_reasoning_effort')
+    expect(persistentSwitch()).toBeNull()
+    expect(findButton('保存 Provider').disabled).toBe(false)
+    expect(findButton('测试配置').disabled).toBe(false)
+  })
+
+  it('does not restore an effort the new model cannot use', () => {
+    renderModal(initialCodexData({
+      config: { model: 'test-persistent' },
+      settings: 'model_reasoning_effort = "ultra"',
+      simplified: { model: 'test-persistent', reasoningEffort: 'ultra' },
+    }))
+    act(() => persistentSwitch()!.click())
+    changeTextInput(document.querySelector<HTMLInputElement>('#provider-model')!, 'unsupported')
+    act(() => persistentSwitch()!.click())
+    const follow = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="跟随 CLI"]')!
+    expect(follow.getAttribute('aria-checked')).toBe('true')
+    act(() => follow.click())
+    expect(document.querySelector('[role="slider"]')?.getAttribute('aria-valuetext')).toBe('中, medium')
+    expect(findButton('保存 Provider').disabled).toBe(false)
   })
 
   it('writes simplified Codex URL, model, and reasoning changes into Advanced', () => {

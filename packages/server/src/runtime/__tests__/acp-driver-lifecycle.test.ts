@@ -1,6 +1,7 @@
 import { AgentType, RuntimeType } from '@agent-tower/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExecutionEnv } from '../../executors/execution-env.js';
+import { isPreChildProcessFailure } from '../../executors/start-error.js';
 import { MsgStore, type NormalizedEntry } from '../../output/index.js';
 import type { RuntimeDriverEventSink } from '../contracts.js';
 import { AgentRuntimeError } from '../errors.js';
@@ -239,6 +240,108 @@ beforeEach(() => {
   acpState.processExitListeners.length = 0;
   acpState.initializeError = undefined;
   providerState.provider = null;
+});
+
+describe('Codex ACP Persistent mode', () => {
+  const model = 'gpt-6.3-astra';
+  const modes = { currentModeId: 'agent', availableModes: [{ id: 'agent' }] };
+  const provider = (effort?: string) => ({
+    id: 'codex', name: 'Codex', agentType: AgentType.CODEX, runtimeType: RuntimeType.ACP,
+    executionPermission: 'AUTO_SANDBOX' as const, config: { model }, env: {}, isDefault: false,
+    settings: effort && `model_reasoning_effort = "${effort}"`,
+  });
+  const options = (effort: string, slug = model, choices = ['medium', 'high', 'persistent']) => [
+    { id: 'model', type: 'select', currentValue: slug, options: [{ value: slug }] },
+    { id: 'reasoning_effort', type: 'select', currentValue: effort, options: choices.map(value => ({ value })) },
+  ];
+
+  it.each(['new', 'resume', 'load'] as const)('confirms the selected effort before the first %s prompt', async operation => {
+    const { sink, input } = setup();
+    const externalSessionId = operation === 'new' ? undefined : input.externalSessionId;
+    const session = await new AcpRuntimeDriver().open({ ...input, externalSessionId, providerSnapshot: provider('persistent') }, sink);
+    try {
+      acpState.request.mockClear()
+        .mockResolvedValueOnce({ sessionId: 'new-native', modes, configOptions: options('medium') })
+        .mockResolvedValueOnce({ configOptions: options('persistent') });
+      const turn = await session.runTurn({
+        turnId: 'test', msgStore: new MsgStore(), prompt: 'hello', resumeMode: operation === 'resume' ? 'resume' : 'load',
+      }, sink);
+      acpState.prompt!.resolve({ stopReason: 'end_turn' });
+      await turn.completion;
+      expect(acpState.request.mock.calls.map(([method]) => method)).toEqual([
+        `session/${operation}`, 'session/set_config_option', 'session/prompt',
+      ]);
+      expect(acpState.request).toHaveBeenCalledWith('session/set_config_option', {
+        sessionId: externalSessionId ?? 'new-native', configId: 'reasoning_effort', value: 'persistent',
+      });
+    } finally { await session.close(); }
+  });
+
+  it.each([
+    ['missing advertisement', [], 'reasoning_effort_unsupported'],
+    ['missing choice', options('persistent', model, ['medium']), 'reasoning_effort_unsupported'],
+    ['wrong model', options('persistent', 'different'), 'provider_config_invalid'],
+    ['ignored override', options('medium'), 'reasoning_effort_unconfirmed'],
+    ['unexpected restore', options('persistent'), 'provider_config_invalid'],
+  ] as const)('rejects %s without submitting a prompt', async (reason, configOptions, code) => {
+    const { sink, input } = setup();
+    const snapshot = provider(reason === 'unexpected restore' ? undefined : 'persistent');
+    const session = await new AcpRuntimeDriver().open({ ...input, providerSnapshot: snapshot }, sink);
+    try {
+      acpState.request.mockResolvedValueOnce({ modes, configOptions });
+      if (reason === 'ignored override') acpState.request.mockResolvedValueOnce({ configOptions });
+      await expect(session.runTurn({ turnId: 'test', msgStore: new MsgStore(), prompt: 'hello' }, sink))
+        .rejects.toMatchObject({ code, stage: 'session' });
+      expect(acpState.request.mock.calls.some(([method]) => method === 'session/prompt')).toBe(false);
+    } finally { await session.close(); }
+  });
+
+  it('applies provider changes on a warm session and restores the previous effort when cleared', async () => {
+    const { sink, input } = setup();
+    const session = await new AcpRuntimeDriver().open({ ...input, providerSnapshot: provider('high') }, sink);
+    async function run(turnId: string, effort?: string) {
+      const turn = await session.runTurn({ turnId, prompt: 'hello', msgStore: new MsgStore(), providerSnapshot: provider(effort) }, sink);
+      acpState.prompt!.resolve({ stopReason: 'end_turn' });
+      await turn.completion;
+    }
+    try {
+      acpState.request.mockResolvedValueOnce({ modes, configOptions: options('high') });
+      await run('initial', 'high');
+      acpState.request.mockResolvedValueOnce({ configOptions: options('persistent') });
+      await run('on', 'persistent');
+      await run('unchanged', 'persistent');
+      acpState.request.mockResolvedValueOnce({ configOptions: options('high') });
+      await run('clear');
+      acpState.request.mockResolvedValueOnce({ configOptions: options('persistent') });
+      await run('on-again', 'persistent');
+      acpState.request.mockResolvedValueOnce({ configOptions: options('medium') });
+      await run('explicit', 'medium');
+      expect(acpState.processStarts).toBe(1);
+      expect(acpState.request.mock.calls.filter(([method]) => method === 'session/set_config_option')
+        .map(([, params]) => params.value)).toEqual(['persistent', 'high', 'persistent', 'medium']);
+      expect(acpState.request.mock.calls.filter(([method]) => method === 'session/prompt')).toHaveLength(6);
+    } finally { await session.close(); }
+  });
+
+  it('checks runtime option updates even while the session is idle', async () => {
+    const { sink, input } = setup();
+    const session = await new AcpRuntimeDriver().open({ ...input, providerSnapshot: provider('persistent') }, sink);
+    try {
+      acpState.request.mockResolvedValueOnce({ modes, configOptions: options('persistent') });
+      const first = await session.runTurn({ turnId: 'first', msgStore: new MsgStore(), prompt: 'hello' }, sink);
+      acpState.prompt!.resolve({ stopReason: 'end_turn' });
+      await first.completion;
+      await acpState.notificationHandler!({ params: {
+        sessionId: input.externalSessionId,
+        update: { sessionUpdate: 'config_option_update', configOptions: options('medium', model, ['medium']) },
+      } });
+      acpState.request.mockClear();
+      const second = session.runTurn({ turnId: 'second', msgStore: new MsgStore(), prompt: 'hello' }, sink);
+      await expect(second).rejects.toMatchObject({ code: 'reasoning_effort_unsupported' });
+      await expect(second).rejects.toSatisfy(isPreChildProcessFailure);
+      expect(acpState.request).not.toHaveBeenCalled();
+    } finally { await session.close(); }
+  });
 });
 
 describe('AcpRuntimeDriver lifecycle', () => {

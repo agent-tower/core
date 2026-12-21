@@ -16,7 +16,7 @@ import { formatTaskUpdatedAt } from '@/components/task/task-time'
 import { TaskGradientText } from '@/components/task/TaskGradientText'
 import { IconButton, NavGroup, NavRow, Skeleton, SkeletonRows } from '@/design-system'
 import { useProviders } from '@/hooks/use-providers'
-import { isProviderEnabled } from '@/lib/provider-selection'
+import { isProviderEnabled, providerChoiceLabel } from '@/lib/provider-selection'
 import {
   useConversation,
   useConversations,
@@ -385,7 +385,7 @@ export function ConversationPage() {
     const reason = getProviderStartIssue(item)
     return {
       id: item.provider.id,
-      name: item.provider.name,
+      name: providerChoiceLabel(item.provider),
       agentType: item.provider.agentType,
       available: !reason,
       permissionMode: item.provider.executionPermission,

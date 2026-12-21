@@ -144,6 +144,20 @@ Codex Provider 的推理强度会根据所选模型和运行时目录动态显�
 
 Agent Tower 会调用 Codex 的模型目录发现能力，并在保存或测试 Provider 时再次校验。`gpt-6-sol` 即使目录未包含 `ultra` 也允许显式配置，最终是否可执行由 Codex Runtime 决定；`gpt-6-luna` 仅额外允许 `max`。其他模型在旧版 Codex、无法读取模型目录或未识别自定义模型时会回退到基础档位；如果已保存的 Provider 使用当前运行时不支持的档位，保存或测试会返回明确诊断，不会静默降级。
 
+### Codex Persistent 模式
+
+需要 Codex 在同一轮中反复尝试并检查结果时，可以为它新建一个专用 Provider。例如，要求它迁移一个模块，保留原有接口，并在构建和测试都通过后结束。长时间运行可能消耗更多额度，原有的执行权限和审批规则仍然有效。
+
+1. 在 Provider 设置中选择 Codex，填写支持该模式的模型名，例如 `gpt-6.3-astra`。当服务端的 `codex debug models` 为该模型列出 `persistent` 时，模型输入框下方会出现 **∞ Persistent 模式** 开关。
+2. 打开开关并保存。普通思考强度滑块会停用，高级设置写入 `model_reasoning_effort = "persistent"`。同一次编辑中关闭开关可恢复之前的可用档位。重新打开已保存的配置后，关闭开关默认回到「跟随 CLI」，也可再选择具体档位。
+3. 发起任务或对话时，选择带 **∞** 的 Provider，直接描述目标和完成条件。可随时使用原有停止按钮。生成提交信息的辅助会话会将继承的 `persistent` 改为 `medium`，不改写 Provider。
+
+开关对使用该 Provider 的后续请求生效。诊断提示当前模型或运行环境不支持时，请检查运行 Agent Tower 的机器上的 Codex 版本和模型目录。ACP 还会检查适配器实际返回的模型和档位。切换模型后如遇原会话配置不匹配，请新建会话。若恢复旧会话时意外带回 Persistent，选择明确的普通档位后重试。
+
+此功能使用 Codex 的单轮 [Persistent 模式](https://learn.chatgpt.com/docs/long-running-work)。跨轮保存的 Goal 及暂停、恢复等控制仍需在支持它们的 Codex 客户端中使用。
+
+### 其他运行时设置
+
 Claude Code 当前文档列出的 effort 档位为 `low`、`medium`、`high`、`xhigh` 和 `max`，具体可用档位仍由模型和 Claude Code 版本决定。`ultracode` 是独立的 Claude Code 设置，不是一个 effort 值；它以 `xhigh` 推理并启用动态工作流编排，不能写成 `effort = "ultracode"`。
 
 Claude Code 与 Codex 的 ACP adapter 及其兼容 Runtime 随 Agent Tower 发布，不要求全局安装 `claude` 或 `codex`。Codex ACP 自动检测 Agent Tower 服务所在环境的系统 `codex`，优先使用检测到的版本；未检测到时才使用内置版本兜底，无需配置路径。检测会排除项目 `node_modules/.bin` 和相对 PATH 目录，避免将项目依赖当作系统安装；检测到的 Codex 启动失败时会报告错误，不会静默切换到内置版本。`CODEX_PATH` 由 Agent Tower 根据检测结果设置，不再作为手动选择运行时的入口。远程或 Docker 部署检测的是服务器或容器内的安装，而非浏览器所在电脑。

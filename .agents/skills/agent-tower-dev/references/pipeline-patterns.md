@@ -27,6 +27,7 @@ Parser / Projector -> MsgStore -> Runtime events -> SessionManager / EventBus ->
 - `RuntimeCoordinator` 按 Tower Session 管理 DriverSession，保证单 active turn，并统一 turn ID、事件顺序、权限请求与可等待的销毁。Driver 通过 `contracts.ts` 的 sink 报告输出和进程事件。
 - `AgentType` 是 Agent 身份，`RuntimeType` 是 CLI/ACP 协议。创建 Session 时按 shared 支持矩阵校验并固化 Runtime；follow-up 可切换同 Agent、同 Runtime 的 Provider，不能跨身份或协议。纯 ACP Agent 没有 Provider 时不能默认为 CLI。
 - Codex reasoning effort 的基础档位由 shared capability 提供；server 根据 `codex debug models` 的模型目录过滤高档位，同时为 `gpt-6-sol` 开放 `max`/`ultra`、为 `gpt-6-luna` 开放 `max` 且拒绝 `ultra`。保存和测试不得静默降级，CLI/ACP 启动时保留原始值交给 Codex runtime 处理。
+- Codex 的单轮 Persistent 模式复用 Provider 的 `model_reasoning_effort = "persistent"`，必须由所选模型目录明确提供，不能加入 shared 兜底档位。测试、保存、导入和启动都要校验。CLI 启动重查实际命令目录，app-server 新建和恢复时显式传递模型与档位并核验 Persistent；ACP 依据实际 `configOptions`。仅在 COMMIT_MSG 本轮快照把继承的 Persistent 改为普通档位，不回写 Provider。保持单轮完成语义，不发送斜杠命令或追加自动续轮。
 - 区分 Tower Session ID、每轮 `turnId`、Agent 原生 `externalSessionId` 与每次 OS 启动的 `runtimeInstanceId`。一次逻辑 turn 完成不代表 DriverSession 关闭，也不代表整个 OS 进程树退出。
 - `Session.status` 是持久化业务状态，`RuntimeStateDto` 是当前运行状态。`hasActiveTurn()` 用于存活判断；`AWAITING_PERMISSION` 是活跃的用户等待，不能按无输出超时处理。旧 `hasActivePipeline()` 仅作兼容。
 
@@ -112,6 +113,7 @@ Agent 专属配置使用结构化解析：Codex TOML、Claude JSON 及现有标�
 - `ExecutionPermissionService` 在 Provider 保存/测试和 SessionManager 启动 admission 检查支持/允许档位，策略通过 `ExecutionPermissionPolicy` 注入，默认本地 owner。Codex 原生 auto-review 可以批准沙箱外动作；受限策略必须显式声明可执行的外层边界，否则 AUTO 不可选且下一轮/审批答复返回 403。权限模式不是资源隔离或完整多用户授权；适配器不判断角色。
 - Service 创建 Provider 快照与授权模式，CLI 每轮新进程使用当前快照，ACP 活动连接保留启动快照；runtime state 暴露实际启动模式。Service 在新启动授权前核对快照 Agent/runtime 与 Session，一致性也由 CLI/ACP Driver 在新进程/transport 边界保护；同 ID 导入改变接入方式后须创建新 Session。ACP `hasActiveTransport=false` 时不能沿用旧授权，重连投影当前快照；准备期间连接失效且模式冲突则拒绝并要求重试。Provider ID 相同不能证明新配置生效。
 - ACP 原生投影放 Definition。Codex 明确协商 read-only/agent/agent-full-access（历史 ID 不代表真实沙箱）；新建/resume/load 均应用，缺广告模式报错。无可靠恢复配置链路的 Definition 设置 `supportsPermissionRestore=false`，不静默复用旧权限。通用 Driver 不按档位自动允许任何剩余请求；权限请求是独立协议事件，结束/取消后使旧请求失效。
+- ACP Definition 的 `configureSession` 可返回连接内的 `AcpSessionConfiguration`，接收该会话的 `config_option_update`，在复用连接的 prompt 前通过 `prepareTurn` 核对本轮配置，连接重置时丢弃。Codex 只在进入或退出 Persistent 时协调同一 Provider 的档位变化，确认适配器响应后才发送正文。其他配置和授权继续沿用连接启动快照。
 - Codex CLI `AUTO_SANDBOX` 每轮用 app-server 的 `-c` 固定 `sandbox_workspace_write.writable_roots=[]` 与 `network_access=false`，新建/resume 都从原生 thread 响应确认基础边界后才发任务；Provider 高级 TOML 中的同名沙箱表应在能力和授权边界拒绝。原生自动审阅仍可能批准越界动作，不能把这两个基础值或部署的 `allowsNativeAutoReviewEscalation` 声明当作宿主/MCP 隔离。
 - adapter、可执行文件覆盖及打包解析参考相邻 Definition 和 `agents/executable-resolution.ts`。随包发行的 adapter 由 server production dependencies 管理；不要 patch 第三方 adapter 或写用户全局配置来实现单次会话隔离。
 - Gemini CLI runtime 优先使用 PATH 中已安装的 `gemini`，未安装时才回退 `npx -y @google/gemini-cli@latest`；initial/follow-up 共用选择规则，并尊重 Provider 的 `baseCommandOverride`。Docker build args 可以固定全局 CLI 版本，执行器应使用该安装结果。

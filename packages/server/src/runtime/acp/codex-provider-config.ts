@@ -20,6 +20,8 @@ export interface CodexAcpProviderProjection {
   permissionMode: ExecutionPermissionMode;
   authenticationRequest?: acp.AuthenticateRequest;
   appendPrompt?: string;
+  model?: string;
+  effort?: string;
   fastMode?: boolean;
 }
 
@@ -194,6 +196,8 @@ export function projectCodexAcpProvider(
     permissionMode,
     ...(authenticationRequest ? { authenticationRequest } : {}),
     ...(appendPrompt ? { appendPrompt } : {}),
+    ...(typeof codexConfig.model === 'string' ? { model: codexConfig.model.trim() } : {}),
+    ...(typeof codexConfig.model_reasoning_effort === 'string' ? { effort: codexConfig.model_reasoning_effort } : {}),
     ...(fastMode !== undefined ? { fastMode } : {}),
   };
 }

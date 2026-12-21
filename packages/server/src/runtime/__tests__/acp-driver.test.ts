@@ -28,6 +28,7 @@ describe('AcpRuntimeDriver', () => {
   it.each([
     ['gpt-6-sol', 'ultra'],
     ['gpt-6-luna', 'max'],
+    ['gpt-6.3-astra', 'persistent'],
   ])('passes %s effort %s through the Codex ACP adapter config', (model, effort) => {
     const builtInProvider = getDefaultProviders().find(provider => provider.id === 'codex-acp-default');
     expect(builtInProvider).toBeDefined();
@@ -36,6 +37,7 @@ describe('AcpRuntimeDriver', () => {
       config: { model },
       settings: `model_reasoning_effort = "${effort}"\n`,
     }, {});
+    expect(projection).toMatchObject({ model, effort });
     expect(JSON.parse(projection.environment.CODEX_CONFIG!)).toMatchObject({
       model,
       model_reasoning_effort: effort,

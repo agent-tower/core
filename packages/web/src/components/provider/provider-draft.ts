@@ -580,9 +580,14 @@ export function syncSimplifiedFromSettings(
   settings: string,
   agentType: AgentType,
   configuredEnvKeys: ReadonlySet<string> = new Set(),
+  config?: Record<string, unknown>,
 ): ProviderSimplifiedConfig {
   if (agentType !== 'CODEX') return current
   const parsed = parseToml(settings) as Record<string, unknown>
+  // Match the provider's model resolution when looking up the supported efforts.
+  const simplified = config && typeof config.model !== 'string'
+    ? { ...current, model: typeof parsed.model === 'string' ? parsed.model : '' }
+    : current
   const providerId = typeof parsed.model_provider === 'string' && parsed.model_provider.trim()
     ? parsed.model_provider.trim()
     : 'openai'
@@ -593,7 +598,7 @@ export function syncSimplifiedFromSettings(
 
   if (providerId === 'openai') {
     return {
-      ...current,
+      ...simplified,
       apiBaseUrl: typeof parsed.openai_base_url === 'string' ? parsed.openai_base_url : '',
       apiKey: {
         configured: isSameProviderEnvKey(current.apiKey?.envKey ?? '', 'OPENAI_API_KEY')
@@ -607,7 +612,7 @@ export function syncSimplifiedFromSettings(
 
   if (isCodexNativeModelProviderId(providerId)) {
     return {
-      ...current,
+      ...simplified,
       apiBaseUrl: undefined,
       apiKey: undefined,
       reasoningEffort: effort,
@@ -625,7 +630,7 @@ export function syncSimplifiedFromSettings(
     ? selectedRecord.env_key.trim()
     : undefined
   return {
-    ...current,
+    ...simplified,
     apiBaseUrl: typeof selectedRecord.base_url === 'string' ? selectedRecord.base_url : '',
     apiKey: envKey
       ? {

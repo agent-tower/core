@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
-import { CodexCliControl } from '../codex-cli-control.js';
+import { CodexCliControl, type CodexCliStart } from '../codex-cli-control.js';
 import { MsgStore } from '../../output/msg-store.js';
 import type { CliDuplexIO } from '../../utils/cli-duplex-channel.js';
 import type { RuntimePermissionRequest } from '@agent-tower/shared';
 
-function setup(resumeThreadId?: string, responseFirst = false, executionPermission: 'ASK' | 'AUTO_SANDBOX' = 'ASK') {
+type ModelSettings = Pick<CodexCliStart, 'model' | 'reasoningEffort'>;
+function setup(resumeThreadId?: string, responseFirst = false, executionPermission: 'ASK' | 'AUTO_SANDBOX' = 'ASK', effective: ModelSettings = {}) {
   const frames: any[] = []; const requested: RuntimePermissionRequest[] = []; const failed = vi.fn(); const invalidated = vi.fn();
   const store = new MsgStore();
   let writeImpl: ((frame: any, current?: () => boolean) => Promise<void>) | undefined;
@@ -12,7 +13,7 @@ function setup(resumeThreadId?: string, responseFirst = false, executionPermissi
     const m = JSON.parse(data); frames.push(m);
     if (writeImpl) return writeImpl(m, current);
     if (m.method === 'initialize') queueMicrotask(() => control.handle({ id: m.id, result: {} }));
-    if (m.method === 'thread/start' || m.method === 'thread/resume') queueMicrotask(() => control.handle({ id: m.id, result: { thread: { id: 'thread' }, approvalPolicy: 'on-request', approvalsReviewer: executionPermission === 'AUTO_SANDBOX' ? 'auto_review' : 'user', sandbox: { type: 'workspaceWrite', writableRoots: [], networkAccess: false } } }));
+    if (m.method === 'thread/start' || m.method === 'thread/resume') queueMicrotask(() => control.handle({ id: m.id, result: { ...effective, thread: { id: 'thread' }, approvalPolicy: 'on-request', approvalsReviewer: executionPermission === 'AUTO_SANDBOX' ? 'auto_review' : 'user', sandbox: { type: 'workspaceWrite', writableRoots: [], networkAccess: false } } }));
     if (m.method === 'turn/start') queueMicrotask(() => {
       if (responseFirst) {
         control.handle({ id: m.id, result: { turn: { id: 'native-turn' } } });
@@ -28,9 +29,51 @@ function setup(resumeThreadId?: string, responseFirst = false, executionPermissi
   const params = { threadId: 'thread', turnId: 'native-turn', itemId: 'tool' };
   const notify = (method: string, extra: any = {}) => control.handle({ method, params: { ...params, ...extra } });
   const approval = (id: unknown = 0, method = 'item/commandExecution/requestApproval', extra: any = {}) => control.handle({ id, method, params: { ...params, command: 'printf native-secret TOKEN=private', ...extra } });
-  const start = () => control.start(JSON.stringify({ cwd: '/workspace', ...(resumeThreadId ? { resumeThreadId } : {}), input: [{ type: 'text', text: 'task', text_elements: [] }] }), vi.fn());
-  return { control, store, frames, requested, failed, invalidated, notify, approval, start, write: (fn: typeof writeImpl) => { writeImpl = fn; } };
+  const confirmed = vi.fn();
+  const start = (settings: ModelSettings = {}) => control.start(JSON.stringify({ cwd: '/workspace', resumeThreadId, ...settings, input: [{ type: 'text', text: 'task', text_elements: [] }] }), confirmed);
+  return { control, store, frames, requested, failed, invalidated, notify, approval, start, confirmed, write: (fn: typeof writeImpl) => { writeImpl = fn; } };
 }
+describe('Codex app-server Persistent mode', () => {
+  const persistent = { model: 'gpt-6.3-astra', reasoningEffort: 'persistent' };
+  const medium = { ...persistent, reasoningEffort: 'medium' };
+  it.each([
+    [undefined, persistent],
+    ['thread', persistent],
+    ['thread', medium],
+  ] as const)('sets the explicit effort before submission on thread %s with %o', async (resume, settings) => {
+    const h = setup(resume, false, 'AUTO_SANDBOX', settings);
+    await h.start(settings);
+    expect(h.frames[2]).toMatchObject({
+      method: resume ? 'thread/resume' : 'thread/start',
+      params: { model: settings.model, config: { model_reasoning_effort: settings.reasoningEffort }, approvalsReviewer: 'auto_review' },
+    });
+    expect(h.confirmed).toHaveBeenCalledOnce();
+    expect(h.frames[3]).toMatchObject({ method: 'turn/start', params: { input: [{ text: 'task' }] } });
+    h.control.close();
+  });
+  it.each([
+    [undefined, persistent, medium],
+    ['thread', persistent, { model: persistent.model }],
+    ['thread', persistent, { ...persistent, model: 'gpt-6.2-sol' }],
+    ['thread', medium, persistent],
+    ['thread', {}, persistent],
+  ] as const)('blocks unexpected Persistent state on thread %s when requesting %o and receiving %o', async (resume, requested, effective) => {
+    const h = setup(resume, false, 'ASK', effective);
+    await expect(h.start(requested)).rejects.toMatchObject({ code: 'provider_config_invalid', message: expect.stringContaining('Persistent') });
+    expect(h.confirmed).not.toHaveBeenCalled();
+    expect(h.frames.some(frame => frame.method === 'turn/start')).toBe(false);
+    h.control.close();
+  });
+  it('leaves fresh chats without an override on their CLI defaults', async () => {
+    const h = setup(undefined, false, 'ASK', persistent);
+    await h.start();
+    expect(h.frames[2].params).not.toHaveProperty('config');
+    expect(h.frames[2].params).not.toHaveProperty('model');
+    expect(h.frames[3].method).toBe('turn/start');
+    h.control.close();
+  });
+});
+
 describe('Codex app-server RPC approval contract', () => {
   it.each([undefined, 'thread'])('confirms ASK before the task on new/resumed thread %s', async resume => {
     const h = setup(resume); await h.start();

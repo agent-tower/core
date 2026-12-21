@@ -23,7 +23,7 @@ import { AgentRuntimeError } from '../errors.js';
 import { AcpProcessManager, type AcpProcessExit } from './process-manager.js';
 import { acpLaunchCleanupRegistry } from './launch-cleanup-registry.js';
 import { getAcpAgentDefinition } from './agents/registry.js';
-import type { AcpAgentDefinition, AcpAgentProfile } from './agents/types.js';
+import type { AcpAgentDefinition, AcpAgentProfile, AcpSessionConfiguration } from './agents/types.js';
 import { reconcileAcpHistoryEntries } from './history-reconciler.js';
 import { AcpProjector } from './projector.js';
 
@@ -84,6 +84,7 @@ class AcpDriverSession implements DriverSession {
   private inputSubmission?: { turn: RuntimeRunTurnInput; resolve(): void; reject(error: unknown): void };
   private currentExternalSessionId?: string;
   private sessionReady = false;
+  private sessionConfiguration?: AcpSessionConfiguration;
   private sessionBootstrapUpdates?: SessionNotification[];
   private closed = false;
   private readonly launchCleanupOwnerIds = new Set<string>();
@@ -405,6 +406,9 @@ class AcpDriverSession implements DriverSession {
             return;
           }
           if (params.sessionId !== this.currentExternalSessionId) return;
+          if (params.update.sessionUpdate === 'config_option_update') {
+            this.sessionConfiguration?.updateOptions(params.update.configOptions);
+          }
           this.projector?.project(params);
         })
         .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
@@ -666,6 +670,7 @@ class AcpDriverSession implements DriverSession {
     this.connection = undefined;
     this.processManager = undefined;
     this.sessionReady = false;
+    this.sessionConfiguration = undefined;
     connection?.close();
 
     const reset = (async () => {
@@ -735,7 +740,20 @@ class AcpDriverSession implements DriverSession {
   }
 
   private async ensureAgentSession(turn: RuntimeRunTurnInput, sink: RuntimeDriverEventSink): Promise<void> {
-    if (this.sessionReady) return;
+    if (this.sessionReady) {
+      if (!this.sessionConfiguration) return;
+      const snapshot = turn.providerSnapshot;
+      const sameProvider = snapshot && snapshot.id === (this.input.providerSnapshot?.id ?? this.input.providerId)
+        && snapshot.agentType === this.input.agentType && getProviderRuntimeType(snapshot) === RuntimeType.ACP;
+      try {
+        await this.sessionConfiguration.prepareTurn(sameProvider ? snapshot : undefined);
+      } catch (error) {
+        // This turn only configured an existing transport. Its launch claim
+        // owns no new child, and the previous launch still owns the adapter.
+        throw markPreChildProcessFailure(error);
+      }
+      return;
+    }
     const connection = this.connection;
     if (!connection) throw new AgentRuntimeError('connection_closed', 'session', 'ACP connection is closed', true);
     const generation = this.transportGeneration;
@@ -753,6 +771,7 @@ class AcpDriverSession implements DriverSession {
       && resumeMode === 'resume'
       && this.supportsSessionResume;
     let resolvedExternalSessionId: string;
+    let configuration: AcpSessionConfiguration | void;
     try {
       if (requestedExternalId) {
         if (!shouldResumeWithoutHistory && !this.negotiatedCapabilities.loadSession) {
@@ -772,10 +791,10 @@ class AcpDriverSession implements DriverSession {
               ...sessionMetadata,
             });
         this.assertTransportCurrent(generation, connection, turn.admissionSignal, 'session');
-        await this.definition.configureSession?.(
+        configuration = await this.definition.configureSession?.(
           connection.agent,
           requestedExternalId,
-          response,
+          { ...response, restored: true },
           this.providerProfile,
         );
         this.assertTransportCurrent(generation, connection, turn.admissionSignal, 'session');
@@ -787,7 +806,7 @@ class AcpDriverSession implements DriverSession {
           ...sessionMetadata,
         });
         this.assertTransportCurrent(generation, connection, turn.admissionSignal, 'session');
-        await this.definition.configureSession?.(
+        configuration = await this.definition.configureSession?.(
           connection.agent,
           response.sessionId,
           response,
@@ -804,6 +823,7 @@ class AcpDriverSession implements DriverSession {
       }
     }
     this.currentExternalSessionId = resolvedExternalSessionId!;
+    this.sessionConfiguration = configuration ?? undefined;
     const externalSessionId = this.requireExternalSessionId();
     turn.msgStore.pushSessionId(externalSessionId);
     const patch = setSessionId(externalSessionId);

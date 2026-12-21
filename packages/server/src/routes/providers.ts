@@ -32,6 +32,7 @@ import {
 } from '../services/provider-config.service.js';
 import {
   getCodexReasoningEffortOptions,
+  readCodexReasoningEffort,
   validateCodexReasoningEffort,
 } from '../services/codex-model-capabilities.service.js';
 import {
@@ -292,11 +293,24 @@ export async function providerRoutes(app: FastifyInstance, options: ProviderRout
 
   app.get('/providers/backup', async () => createProviderBackup());
 
+  const validateBackup = async (backup: ReturnType<typeof parseBackupPayload>) => {
+    await permissions.prepare();
+    const diagnostics = [
+      ...validateProviderBackupDrafts(backup),
+      ...backup.providers.flatMap(provider => importPermissionDiagnostics(provider, permissions)),
+    ];
+    for (const [providerIndex, provider] of backup.providers.entries()) {
+      if (provider.agentType !== SharedAgentType.CODEX || readCodexReasoningEffort(provider) !== 'persistent') continue;
+      const issues = await validateCodexReasoningEffort(provider);
+      diagnostics.push(...issues.map(issue => ({ ...issue, providerIndex, providerId: provider.id })));
+    }
+    return diagnostics;
+  };
+
   app.post('/providers/import/preview', async (request, reply) => {
     try {
       const backup = parseBackupPayload(request.body);
-      await permissions.prepare();
-      const diagnostics = [...validateProviderBackupDrafts(backup), ...backup.providers.flatMap(provider => importPermissionDiagnostics(provider, permissions))];
+      const diagnostics = await validateBackup(backup);
       if (diagnostics.length > 0) {
         reply.code(diagnostics.some(isPolicyDenial) ? 403 : 400);
         return { message: 'Invalid provider backup', diagnostics };
@@ -319,8 +333,7 @@ export async function providerRoutes(app: FastifyInstance, options: ProviderRout
   app.post('/providers/import', async (request, reply) => {
     try {
       const backup = parseBackupPayload(request.body);
-      await permissions.prepare();
-      const diagnostics = [...validateProviderBackupDrafts(backup), ...backup.providers.flatMap(provider => importPermissionDiagnostics(provider, permissions))];
+      const diagnostics = await validateBackup(backup);
       if (diagnostics.length > 0) {
         reply.code(diagnostics.some(isPolicyDenial) ? 403 : 400);
         return { message: 'Invalid provider backup', diagnostics };

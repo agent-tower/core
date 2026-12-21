@@ -18,7 +18,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useUIStore } from '@/stores/ui-store'
 import { TunnelButton } from '@/components/TunnelButton'
 import { useProviders } from '@/hooks/use-providers'
-import { isProviderEnabled } from '@/lib/provider-selection'
+import { isProviderEnabled, providerChoiceLabel } from '@/lib/provider-selection'
 import { useI18n } from '@/lib/i18n'
 import type { TeamRunMode } from '@agent-tower/shared'
 import { useCreateTaskTeamRun } from '@/hooks/use-team-run'
@@ -614,7 +614,7 @@ export function ProjectKanbanPage() {
       const reason = getProviderStartIssue(item)
       return {
         id: item.provider.id,
-        name: item.provider.name,
+        name: providerChoiceLabel(item.provider),
         agentType: item.provider.agentType,
         available: !reason,
         permissionMode: item.provider.executionPermission,

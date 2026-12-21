@@ -39,7 +39,9 @@ import {
   revokeAgentApiCredential,
 } from '../utils/agent-api-credential.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { RuntimeType, supportsAgentRuntime, type RuntimeStateDto } from '@agent-tower/shared';
+import { readCodexModel, readCodexReasoningEffort, supportsCodexCliPersistent } from './codex-model-capabilities.service.js';
 import { getVariantConfig } from '../executors/profiles.js';
 import { executionPermissionService, type ExecutionPermissionService } from './execution-permission.service.js';
 import { getProviderRuntimeType } from '../executors/providers.js';
@@ -1415,6 +1417,25 @@ export class SessionManager {
             this.assertPreChildAdmission(admission, session);
             executionPermission = this.executionPermissions.authorize(providerSnapshot, session.id);
             providerSnapshot.executionPermission = executionPermission;
+          }
+          if (providerSnapshot.agentType === AgentType.CODEX && readCodexReasoningEffort(providerSnapshot) === 'persistent') {
+            if (session.purpose === SessionPurpose.COMMIT_MSG) {
+              // Commit helpers inherit the chat provider. Only change this private launch snapshot.
+              providerSnapshot.settings = stringifyToml({
+                ...parseToml(providerSnapshot.settings!),
+                model_reasoning_effort: 'medium',
+              });
+            } else if (runtimeType === RuntimeType.CLI) {
+              // ACP checks the actual adapter's advertised options before session/prompt.
+              const model = readCodexModel(providerSnapshot);
+              const supported = model && await supportsCodexCliPersistent(model, admission.signal);
+              this.assertPreChildAdmission(admission, session);
+              if (!supported) {
+                throw markPreChildProcessFailure(new ValidationError(
+                  'The installed Codex CLI does not advertise Persistent mode for this model. Update Codex or select a supported reasoning effort.',
+                ));
+              }
+            }
           }
           const env = ExecutionEnv.default(workingDir);
           if (Object.keys(providerSnapshot.env).length > 0) {

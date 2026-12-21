@@ -165,7 +165,7 @@ const CODEX_SETTINGS_TEMPLATE_ZH = `# Codex config.toml 配置片段 — 通过 
 # 参考: https://developers.openai.com/codex/config-sample
 
 # ─── 模型与推理 ─────────────────────────────────────────────
-# model_reasoning_effort = "medium"     # minimal | low | medium | high | xhigh | max | ultra
+# model_reasoning_effort = "medium"     # minimal | low | medium | high | xhigh | max | ultra | persistent
 # model_reasoning_summary = "auto"      # auto | concise | detailed | none
 # model_verbosity = "medium"            # low | medium | high
 # service_tier = "fast"
@@ -200,7 +200,7 @@ const CODEX_SETTINGS_TEMPLATE_EN = `# Codex config.toml snippet — injected thr
 # Reference: https://developers.openai.com/codex/config-sample
 
 # ─── Model and reasoning ────────────────────────────────────
-# model_reasoning_effort = "medium"     # minimal | low | medium | high | xhigh | max | ultra
+# model_reasoning_effort = "medium"     # minimal | low | medium | high | xhigh | max | ultra | persistent
 # model_reasoning_summary = "auto"      # auto | concise | detailed | none
 # model_verbosity = "medium"            # low | medium | high
 # service_tier = "fast"
@@ -481,7 +481,9 @@ export function ProviderFormModal({
   const [conflictResolutions, setConflictResolutions] = useState<Record<string, ProviderConflictResolution>>({})
   const testSequence = useRef(createProviderDraftTestSequence())
 
-  const { data: capabilities } = useProviderCapabilities(formData.agentType, formData.simplified.model, { providerId, runtimeType: formData.runtimeType, config: formData.config, settings: formData.settings })
+  const [effortBeforePersistent, setEffortBeforePersistent] = useState('')
+  const isCodex = formData.agentType === AgentType.CODEX
+  const { data: capabilities, isPending: loadingCapabilities } = useProviderCapabilities(formData.agentType, formData.simplified.model, { providerId, runtimeType: formData.runtimeType, config: formData.config, settings: formData.settings })
   const capability = capabilities?.[formData.agentType] ?? PROVIDER_CAPABILITIES[formData.agentType]
   const apiBaseUrlError = capability.apiBaseUrl
     ? getApiBaseUrlValidationError(formData.simplified.apiBaseUrl)
@@ -506,9 +508,15 @@ export function ProviderFormModal({
     ? 'fast'
     : fastModeValue === false ? 'standard' : 'inherit'
   const reasoningEffort = formData.simplified.reasoningEffort ?? ''
-  const reasoningEffortError = reasoningEffort
-    && !capability.reasoningEffort?.options?.includes(reasoningEffort)
-    ? t('请选择当前 Agent 支持的思考强度档位')
+  const effortOptions = capability.reasoningEffort?.options ?? []
+  const persistent = isCodex && reasoningEffort === 'persistent'
+  const supportsPersistent = isCodex && effortOptions.includes('persistent')
+  const ordinaryEfforts = effortOptions.filter(value => !isCodex || value !== 'persistent')
+  const restoreEffort = ordinaryEfforts.includes(effortBeforePersistent) ? effortBeforePersistent : ''
+  const reasoningEffortError = !loadingCapabilities && reasoningEffort && !effortOptions.includes(reasoningEffort)
+    ? persistent
+      ? t('当前模型或运行环境不支持 Persistent 模式。请选择支持的模型或关闭此模式。')
+      : t('请选择当前 Agent 支持的思考强度档位')
     : null
 
   const commitDraftChange = (updater?: (previous: ProviderFormData) => ProviderFormData) => {
@@ -635,6 +643,7 @@ export function ProviderFormModal({
     setConfigError('')
     setSettingsError('')
     setSettingsTouched(false)
+    setEffortBeforePersistent('')
     setSimplifiedTouched(new Set())
     setConflicts([])
     setConflictResolutions({})
@@ -715,7 +724,6 @@ export function ProviderFormModal({
   if (!isOpen) return null
 
   const showSettingsPanel = hasSettingsPanel(formData.agentType)
-  const isCodex = formData.agentType === AgentType.CODEX
   const usesNativeCodexConnection = isCodex && usesCodexNativeModelProvider(formData.settings)
   const apiKeyPath = formData.simplified.apiKey?.envKey ?? capability.apiKey?.path
   const apiKeyRow = apiKeyPath ? getEnvRow(apiKeyPath) : undefined
@@ -879,15 +887,39 @@ export function ProviderFormModal({
               />
             )}
           </div>
+          {(supportsPersistent || persistent) && (
+            <section className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <label htmlFor="provider-persistent" className="flex items-center gap-1 text-xs font-medium text-foreground">
+                  <span aria-hidden="true" className="text-base leading-none">∞</span>
+                  {t('Persistent 模式')}
+                </label>
+                <p id="provider-persistent-description" className="mt-0.5 text-xs text-muted-foreground">
+                  {t('Codex 可在同一轮中持续处理任务并检查结果，可能消耗更多额度。')}
+                </p>
+              </div>
+              <Switch
+                id="provider-persistent"
+                checked={persistent}
+                aria-label={t('Persistent 模式')}
+                aria-describedby="provider-persistent-description"
+                onCheckedChange={checked => {
+                  if (checked) setEffortBeforePersistent(reasoningEffort)
+                  updateSimple('reasoningEffort', checked ? 'persistent' : restoreEffort)
+                }}
+              />
+            </section>
+          )}
           {capability.reasoningEffort && (
             <SegmentedEffortSlider
-              options={(capability.reasoningEffort.options ?? []).map(value => ({
+              options={ordinaryEfforts.map(value => ({
                 value,
                 label: t(getEffortLabel(value)),
               }))}
-              value={reasoningEffort}
+              value={persistent ? restoreEffort : reasoningEffort}
+              disabled={persistent}
               onChange={value => updateSimple('reasoningEffort', value)}
-              label={t('思考强度')}
+              label={persistent ? t('关闭 Persistent 模式后的思考强度') : t('思考强度')}
               efficiencyLabel={t('更高效')}
               intelligenceLabel={t('更智能')}
               followCliLabel={t('跟随 CLI')}
@@ -1149,25 +1181,27 @@ export function ProviderFormModal({
                 let parsedSimplified: ProviderSimplifiedConfig | undefined
                 if (isCodex) {
                   try {
-                    parsedSimplified = syncSimplifiedFromSettings(formData.simplified, settings, AgentType.CODEX)
+                    parsedSimplified = syncSimplifiedFromSettings(
+                      formData.simplified,
+                      settings,
+                      AgentType.CODEX,
+                      new Set(formData.env.flatMap(row => {
+                        if (row.write.action === 'clear') return []
+                        if (row.write.action === 'replace') return row.value ? [row.key] : []
+                        return row.configured ? [row.key] : []
+                      })),
+                      formData.config,
+                    )
+                    if (!persistent && parsedSimplified.reasoningEffort === 'persistent') {
+                      setEffortBeforePersistent(reasoningEffort)
+                    }
                     setSimplifiedTouched(current => new Set(current).add('reasoningEffort'))
                   } catch {
                     // Keep the simple value until the advanced text is valid again.
                   }
                 }
                 updateForm(previous => {
-                  const simplified = parsedSimplified === undefined
-                    ? previous.simplified
-                    : syncSimplifiedFromSettings(
-                        previous.simplified,
-                        settings,
-                        AgentType.CODEX,
-                        new Set(previous.env.flatMap(row => {
-                          if (row.write.action === 'clear') return []
-                          if (row.write.action === 'replace') return row.value ? [row.key] : []
-                          return row.configured ? [row.key] : []
-                        })),
-                      )
+                  const simplified = parsedSimplified ?? previous.simplified
                   return {
                     ...previous,
                     settings,

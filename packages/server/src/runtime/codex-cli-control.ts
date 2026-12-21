@@ -17,6 +17,8 @@ const error = (code: string, message: string) => new AgentRuntimeError(code, 'pe
 export interface CodexCliStart {
   cwd: string;
   resumeThreadId?: string;
+  model?: string;
+  reasoningEffort?: string;
   input: Array<{ type: 'text'; text: string; text_elements: [] } | { type: 'localImage'; path: string }>;
 }
 
@@ -57,6 +59,10 @@ export class CodexCliControl implements OutputParser {
     await this.io.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n', () => !this.closed);
     const result = await this.request(spec.resumeThreadId ? 'thread/resume' : 'thread/start', {
       ...(spec.resumeThreadId ? { threadId: spec.resumeThreadId, excludeTurns: true } : {}),
+      // Saved thread settings can take precedence over the app-server's -c
+      // defaults on resume. Pass explicit overrides in the thread RPC too.
+      ...(spec.model ? { model: spec.model } : {}),
+      ...(spec.reasoningEffort ? { config: { model_reasoning_effort: spec.reasoningEffort } } : {}),
       cwd: spec.cwd, approvalPolicy: 'on-request', approvalsReviewer: reviewer, sandbox: 'workspace-write',
     });
     if (!object(result) || result.approvalPolicy !== 'on-request' || result.approvalsReviewer !== reviewer
@@ -67,6 +73,15 @@ export class CodexCliControl implements OutputParser {
       || !identity(result.thread?.id)
       || (spec.resumeThreadId && result.thread.id !== spec.resumeThreadId)) {
       throw error('permission_mode_unconfirmed', `Codex did not confirm on-request, ${reviewer} and the required workspace-write boundary before the task.`);
+    }
+    if (spec.reasoningEffort === 'persistent') {
+      if (result.reasoningEffort !== 'persistent' || (spec.model && result.model !== spec.model)) {
+        throw new AgentRuntimeError('provider_config_invalid', 'provider_config',
+          'Codex did not confirm Persistent mode on the selected model. Check the model and installed Codex version.', false);
+      }
+    } else if (result.reasoningEffort === 'persistent' && (spec.reasoningEffort || spec.resumeThreadId)) {
+      throw new AgentRuntimeError('provider_config_invalid', 'provider_config',
+        'Codex unexpectedly enabled Persistent mode. Select an explicit reasoning effort or start a new session.', false);
     }
     this.threadId = result.thread.id;
     this.logs.thread(result.thread.id);

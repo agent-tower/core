@@ -16,6 +16,7 @@ import { buildWindowsCmdShimCommandLine } from '../utils/process-launch.js';
 import { hasCodexBuiltinProviderAliasCollision } from '../utils/codex-provider-config.js';
 import type { ExecutionPermissionMode } from '@agent-tower/shared';
 import { cachedCodexCliSupport, refreshCodexCliSupport } from '../services/codex-cli-capabilities.service.js';
+import { readCodexModel, readCodexReasoningEffort } from '../services/codex-model-capabilities.service.js';
 import { buildMcpConfigResponse } from '../services/mcp-config.service.js';
 import { AGENT_API_CREDENTIAL_ENV } from '../utils/agent-api-credential.js';
 import { INTERNAL_API_TOKEN_ENV } from '../utils/internal-api-token.js';
@@ -872,9 +873,16 @@ export class CodexExecutor extends BaseExecutor {
     );
     args.push(...buildAgentTowerMcpConfigOverrides(config.env.withProfile(this.cmdOverrides), names), 'app-server', '--listen', 'stdio://');
     const { textPrompt, imagePaths } = await extractImagePaths(this.combinePrompt(config.prompt));
-    const input: CodexCliStart = { cwd: config.workingDir, ...(resumeThreadId ? { resumeThreadId } : {}), input: [
-      { type: 'text', text: textPrompt, text_elements: [] }, ...imagePaths.map(image => ({ type: 'localImage' as const, path: image })),
-    ] };
+    const input: CodexCliStart = {
+      cwd: config.workingDir,
+      resumeThreadId,
+      model: readCodexModel({ config: { model: this.config.model }, settings: this.config.settings }),
+      reasoningEffort: readCodexReasoningEffort(this.config),
+      input: [
+        { type: 'text', text: textPrompt, text_elements: [] },
+        ...imagePaths.map(image => ({ type: 'localImage' as const, path: image })),
+      ],
+    };
     const child = await this.spawnWithDuplex(config, { program: support.executable, args });
     child.initialInput = JSON.stringify(input);
     return child;

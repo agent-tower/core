@@ -6,7 +6,7 @@ import { useStartSession } from '@/hooks/use-sessions'
 import { getProviderStartIssue } from '@/components/provider/provider-draft'
 import { EXECUTION_PERMISSION_LABELS } from '@/components/provider/ExecutionPermissionSelector'
 import { useProviders } from '@/hooks/use-providers'
-import { isProviderEnabled } from '@/lib/provider-selection'
+import { isProviderEnabled, providerChoiceLabel } from '@/lib/provider-selection'
 import { useRefreshProjectGitCapability } from '@/hooks/use-projects'
 import { queryKeys } from '@/hooks/query-keys'
 import { Modal } from '@/components/ui/modal'
@@ -147,7 +147,7 @@ export function StartAgentDialog({
       : undefined
     return {
       value: provider.id,
-      label: isAvailable ? provider.name : `${provider.name}${t(' (不可用)')}`,
+      label: providerChoiceLabel(provider) + (isAvailable ? '' : t(' (不可用)')),
       description: [permission, issue && t(issue)].filter(Boolean).join(' · '),
       icon: <AgentLogo agentType={provider.agentType} className="size-4" />,
       disabled: !isAvailable,

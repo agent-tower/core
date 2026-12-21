@@ -33,7 +33,16 @@ export type AcpStdoutFrameTransform = (
   frame: Record<string, unknown>,
 ) => Record<string, unknown>;
 
-export type AcpSessionBootstrapResponse = Pick<acp.NewSessionResponse, 'modes' | 'configOptions'>;
+export type AcpSessionBootstrapResponse = Pick<acp.NewSessionResponse, 'modes' | 'configOptions'> & {
+  /** True when the adapter may have restored settings from an older thread. */
+  restored?: boolean;
+};
+
+/** One live ACP session. Only explicitly supported options may change between prompts. */
+export interface AcpSessionConfiguration {
+  updateOptions(options: acp.SessionConfigOption[]): void;
+  prepareTurn(provider?: Provider): Promise<void>;
+}
 
 export interface AcpAgentDefinition {
   readonly agentType: AgentType;
@@ -58,5 +67,5 @@ export interface AcpAgentDefinition {
     sessionId: string,
     response: AcpSessionBootstrapResponse,
     profile: AcpAgentProfile,
-  ): Promise<void>;
+  ): Promise<void | AcpSessionConfiguration>;
 }

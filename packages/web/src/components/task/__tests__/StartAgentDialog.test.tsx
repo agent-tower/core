@@ -89,6 +89,16 @@ afterEach(() => {
 })
 
 describe('StartAgentDialog Provider permissions', () => {
+  it('identifies Persistent mode at task start and submits the original provider ID', async () => {
+    const persistent = provider('astra')
+    persistent.provider.simplified = { reasoningEffort: 'persistent' }
+    mocks.providers = [persistent, provider('other')]
+    render()
+    expect(button('∞ astra · Persistent')).toBeDefined()
+    await act(async () => button('启动').click())
+    expect(mocks.createSession).toHaveBeenCalledWith('/workspaces/workspace-1/sessions', expect.objectContaining({ providerId: 'astra' }))
+  })
+
   it('hides disabled configurations and replaces a selection disabled while the dialog is open', async () => {
     const disabled = provider('disabled')
     disabled.provider.enabled = false
