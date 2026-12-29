@@ -55,9 +55,9 @@ vi.mock('../../git/worktree.manager.js', () => ({
   }),
 }));
 
-vi.mock('../../git/git-cli.js', () => ({
+vi.mock('../../git/git-cli.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../git/git-cli.js')>(),
   execGit: execGitMock,
-  MergeConflictError: class MergeConflictError extends Error {},
 }));
 
 execGitMock.mockImplementation(async (_repoPath: string, args: string[]) => {
@@ -1217,6 +1217,7 @@ describe('WorkspaceService TeamRun workspace lifecycle', () => {
     });
 
     expect(sha).toBe('child-merge-sha');
+    expect(execGitMock).toHaveBeenCalledWith(childWorkspace.worktreePath, ['rev-parse', 'HEAD'], { timeout: 300_000 });
     expect(mergeIntoWorktreeMock).toHaveBeenCalledWith(
       childWorkspace.worktreePath,
       mainWorkspace.worktreePath,

@@ -2,6 +2,7 @@ import { prisma } from '../utils/index.js';
 import { WorkspaceKind, WorkspaceStatus, TaskStatus, SessionStatus, SessionPurpose } from '../types/index.js';
 import { WorktreeManager } from '../git/worktree.manager.js';
 import { execGit, MergeConflictError } from '../git/git-cli.js';
+import { execMergeGit } from '../git/merge-git.js';
 import { notifyMainDirectoryGitMetadataChanged, notifyWorkspaceGitOperation } from '../git/git-operation-events.js';
 import { getWorkspaceGitState } from '../git/state/git-state-facade.js';
 import { mainDirectoryGitStatus, toGitOperationStatus } from '../git/state/git-state-views.js';
@@ -2315,8 +2316,8 @@ export class WorkspaceService {
     );
   }
 
-  private async getHeadSha(worktreePath: string): Promise<string> {
-    return (await execGit(worktreePath, ['rev-parse', 'HEAD'])).trim();
+  private async getHeadSha(worktreePath: string, git = execGit): Promise<string> {
+    return (await git(worktreePath, ['rev-parse', 'HEAD'])).trim();
   }
 
   private async assertTeamRunChildMergeGate(
@@ -2385,7 +2386,7 @@ export class WorkspaceService {
       );
     }
 
-    const currentHeadSha = await this.getHeadSha(workspace.worktreePath);
+    const currentHeadSha = await this.getHeadSha(workspace.worktreePath, execMergeGit);
     const latestReview = await prisma.workspaceVerdict.findFirst({
       where: {
         workspaceId: workspace.id,

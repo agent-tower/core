@@ -9,11 +9,11 @@ import { useWorkspaceBackgroundServices } from '@/hooks/use-workspace-services'
 import { useI18n } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
+  type ConflictDetails,
+  getGitOperationError,
   isMergeBlockingWorkspaceService,
-  isWorkspaceServiceMergeError,
 } from '@/lib/workspace-merge'
 import { SubmitChangesDialog } from './SubmitChangesDialog'
-import { getConflictDetails, type ConflictDetails } from './GitOperationsDialog'
 
 export interface GitStatusBarProps {
   projectId: string
@@ -25,20 +25,6 @@ export interface GitStatusBarProps {
   onRefreshCommitMessage?: () => void | Promise<unknown>
   onConflict: (details?: ConflictDetails) => void
   onResolveConflicts: () => void
-}
-
-function handleMutationError(
-  err: unknown,
-  fallbackMessage: string,
-  onConflict: (details: ConflictDetails) => void,
-  setError: (message: string) => void,
-) {
-  const details = getConflictDetails(err)
-  if (details) {
-    onConflict(details)
-    return
-  }
-  setError(err instanceof Error ? err.message : fallbackMessage)
 }
 
 export function GitStatusBar({
@@ -55,7 +41,7 @@ export function GitStatusBar({
   const { t } = useI18n()
   const { data: gitStatus, isLoading } = useGitStatus(workspaceId)
   const rebaseWorkspace = useRebaseWorkspace()
-  const mergeWorkspace = useMergeWorkspace()
+  const mergeWorkspace = useMergeWorkspace(workspaceId)
   const abortOperation = useAbortOperation()
 
   const [isSubmitDialogOpen, setIsSubmitDialogOpen] = useState(false)
@@ -90,7 +76,9 @@ export function GitStatusBar({
     setError(null)
     rebaseWorkspace.mutate(workspaceId, {
       onError: (err: unknown) => {
-        handleMutationError(err, t('更新失败，请稍后重试'), (details) => onConflict(details), setError)
+        const result = getGitOperationError(err, t, t('更新失败，请稍后重试'))
+        if (typeof result === 'string') return setError(result)
+        onConflict(result)
       },
     })
   }
@@ -102,17 +90,13 @@ export function GitStatusBar({
 
   const handleSubmitConfirm = (finalMessage: string | undefined, stopActiveServices: boolean) => {
     setError(null)
-    mergeWorkspace.mutate({ id: workspaceId, commitMessage: finalMessage, stopActiveServices }, {
+    mergeWorkspace.mutate({ commitMessage: finalMessage, stopActiveServices }, {
       onSuccess: () => setIsSubmitDialogOpen(false),
       onError: (err: unknown) => {
-        if (isWorkspaceServiceMergeError(err)) {
-          setError(t('后台服务仍在运行，请确认停止服务后再提交。'))
-          return
-        }
-        handleMutationError(err, t('提交失败，请稍后重试'), (details) => {
-          setIsSubmitDialogOpen(false)
-          onConflict(details)
-        }, setError)
+        const result = getGitOperationError(err, t, t('提交失败，请稍后重试'))
+        if (typeof result === 'string') return setError(result)
+        setIsSubmitDialogOpen(false)
+        onConflict(result)
       },
     })
   }
@@ -124,7 +108,7 @@ export function GitStatusBar({
   }
 
   // --- Main status view ---
-  if (noChanges) {
+  if (noChanges && !isSubmitDialogOpen && !mergeWorkspace.isPending) {
     return (
       <div className="flex items-center gap-2 px-3 py-2 text-muted-foreground border-b border-border/60">
         <Info size={13} className="shrink-0 text-muted-foreground/70" />
@@ -137,7 +121,7 @@ export function GitStatusBar({
     <>
       <div className="border-b border-border bg-background">
         <div className="px-3 py-2">
-          {error && (
+          {error && !isSubmitDialogOpen && (
             <Notice tone="danger" size="sm" className="mb-2">{error}</Notice>
           )}
 
@@ -199,7 +183,7 @@ export function GitStatusBar({
                     variant="primary"
                     size="sm"
                     onClick={handleUpdate}
-                    disabled={!canUpdate}
+                    disabled={!canUpdate || mergeWorkspace.isPending}
                     loading={rebaseWorkspace.isPending}
                   >
                     {!rebaseWorkspace.isPending && <RefreshCw />}
@@ -210,9 +194,11 @@ export function GitStatusBar({
 
               {gitStatus.ahead > 0 && (
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">
-                    {t('{count} 个文件变更，可以安全提交', { count: committedFileCount ?? gitStatus.ahead })}
-                  </span>
+                  {!mergeWorkspace.isPending && (
+                    <span className="text-xs text-muted-foreground">
+                      {t('{count} 个文件变更，可以安全提交', { count: committedFileCount ?? gitStatus.ahead })}
+                    </span>
+                  )}
                   <span
                     title={canSubmit ? undefined : t('需要先处理本地改动')}
                     className={cn('inline-flex', !canSubmit && 'cursor-not-allowed')}
@@ -221,10 +207,11 @@ export function GitStatusBar({
                       variant="primary"
                       size="sm"
                       onClick={handleOpenSubmitDialog}
-                      disabled={!canSubmit || mergeWorkspace.isPending}
+                      disabled={!canSubmit}
+                      loading={mergeWorkspace.isPending}
                     >
-                      <Upload />
-                      {t('提交变更')}
+                      {!mergeWorkspace.isPending && <Upload />}
+                      {mergeWorkspace.isPending ? t('正在合并...') : t('提交变更')}
                     </Button>
                   </span>
                 </div>

@@ -1248,6 +1248,14 @@ export enum ConflictOp {
   MERGE = 'MERGE',
 }
 
+/** Details accompanying ETIMEDOUT on a workspace merge. Never include command arguments or commit messages. */
+export interface WorkspaceMergeTimeout {
+  command: string
+  timeoutMs: number
+  /** The commit is known to exist, but a later step could not be confirmed. */
+  committedSha?: string
+}
+
 /** Git 操作状态 */
 export interface GitOperationStatus {
   /** Server-issued capability for rebuilding system conflict instructions; never translate it. */

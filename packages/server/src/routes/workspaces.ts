@@ -9,6 +9,7 @@ import { isUserInput } from './user-input-origin.js';
 import { WorkspaceService } from '../services/workspace.service.js';
 import { ServiceError, NotFoundError } from '../errors.js';
 import { GitError, MergeConflictError, RebaseInProgressError } from '../git/worktree.manager.js';
+import { MergeTimeoutError } from '../git/merge-git.js';
 import { parseSessionTokenUsage } from './sessions.js';
 import { WorkspaceKind } from '../types/index.js';
 import { getWorkspaceWorkingDir } from '../services/workspace-kind.js';
@@ -121,7 +122,8 @@ export async function workspaceRoutes(app: FastifyInstance) {
     // GitError（Git 操作错误）
     if (error instanceof GitError) {
       reply.code(400);
-      return errorResponse(error.message, error.code);
+      const response = errorResponse(error.message, error.code);
+      return error instanceof MergeTimeoutError ? { ...response, mergeTimeout: error.details } : response;
     }
 
     // Zod 校验错误

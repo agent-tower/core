@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ConflictOp } from '@agent-tower/shared'
 import { ApiError } from '@/lib/api-client'
-import { getConflictDetails } from '../GitOperationsDialog'
+import { getConflictDetails } from '@/lib/workspace-merge'
 
 describe('GitOperationsDialog conflict details', () => {
   it('extracts only explicit merge conflict payloads', () => {

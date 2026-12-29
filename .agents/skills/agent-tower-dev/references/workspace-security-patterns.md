@@ -4,6 +4,7 @@
 
 ## Workspace 与 Git
 
+- 任务和成员合并通过 `git/merge-git.ts` 单独设置 Git 命令时限。提交超时后只读核对预期提交，不能仅凭 HEAD 变化认定成功，也不能自动重放写操作。未确认时保留现场，`POST /workspaces/:id/merge` 在原有 `ETIMEDOUT` 错误上附加 shared `WorkspaceMergeTimeout` 详情。Web 同一工作区的合并入口共用 Query mutation 状态。
 - `services/workspace.service.ts` 组合 workspace 业务，`git/worktree.manager.ts` / `git/git-cli.ts` 封装 Git，`services/workspace-kind.ts` 统一目录语义。复用这些入口，不在 Route 或前端拼接 branch/worktree 路径。
 - `WORKTREE` 使用独立分支和目录；`MAIN_DIRECTORY` 直接使用项目目录并支持非 Git Solo。Agent、文件、终端和 preview 使用 DTO 的 `workingDir`，操作前判断 Git capability 与 workspace kind。不能把回收 worktree 的删除逻辑套到项目主目录。
 - 项目默认基础分支通过 `PUT /projects/:id` 更新 `mainBranch`，必须是本地分支。`POST /projects/:id/tasks` 的 `baseBranch` / MCP `create_task.base_branch` 在创建 Task 时快照本地分支；省略使用父任务根工作分支（子任务）或当时项目默认值，null 用于本地目录任务，非 Git/无 HEAD 时省略保存为空。新建根 worktree（含 TeamRun 主工作区）优先继承 Task.baseBranch，旧空值回退项目默认值，不跟随 HEAD；成员工作区仍用显式父分支。工作区恢复保留自身 baseBranch。ProjectService 在事务内固定旧空 Workspace.baseBranch 的有效值再修改默认值，保证已有及休眠工作区目标不变；不得回写新任务已保存的选择。

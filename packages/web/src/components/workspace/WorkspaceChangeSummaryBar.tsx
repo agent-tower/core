@@ -8,11 +8,11 @@ import { useWorkspaceBackgroundServices } from '@/hooks/use-workspace-services'
 import { useI18n } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
+  type ConflictDetails,
+  getGitOperationError,
   isMergeBlockingWorkspaceService,
-  isWorkspaceServiceMergeError,
 } from '@/lib/workspace-merge'
 import { SubmitChangesDialog } from './SubmitChangesDialog'
-import { getConflictDetails, type ConflictDetails } from './GitOperationsDialog'
 
 interface WorkspaceChangeSummaryBarProps {
   projectId: string
@@ -42,20 +42,6 @@ function getChangeTotals(changes?: GitChangesResponse) {
   )
 }
 
-function handleMutationError(
-  err: unknown,
-  fallbackMessage: string,
-  onConflict: (details: ConflictDetails) => void,
-  setError: (message: string) => void,
-) {
-  const details = getConflictDetails(err)
-  if (details) {
-    onConflict(details)
-    return
-  }
-  setError(err instanceof Error ? err.message : fallbackMessage)
-}
-
 export function WorkspaceChangeSummaryBar({
   projectId,
   workspaceId,
@@ -73,7 +59,7 @@ export function WorkspaceChangeSummaryBar({
 }: WorkspaceChangeSummaryBarProps) {
   const { t } = useI18n()
   const rebaseWorkspace = useRebaseWorkspace()
-  const mergeWorkspace = useMergeWorkspace()
+  const mergeWorkspace = useMergeWorkspace(workspaceId)
   const abortOperation = useAbortOperation()
   const [isSubmitDialogOpen, setIsSubmitDialogOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -117,11 +103,12 @@ export function WorkspaceChangeSummaryBar({
     }
   }, [isSubmitDialogOpen, onRefreshCommitMessage])
 
-  if (!hasChanges) {
+  if (!hasChanges && !isSubmitDialogOpen && !mergeWorkspace.isPending) {
     return null
   }
 
   const statusLabel = (() => {
+    if (mergeWorkspace.isPending) return t('合并中')
     if (hasConflicts) return t('冲突')
     if (gitStatus?.operation === 'rebase') return t('变基中')
     if (gitStatus?.operation === 'merge') return t('合并中')
@@ -138,7 +125,9 @@ export function WorkspaceChangeSummaryBar({
     setError(null)
     rebaseWorkspace.mutate(workspaceId, {
       onError: (err: unknown) => {
-        handleMutationError(err, t('更新失败，请稍后重试'), (details) => onConflict(details), setError)
+        const result = getGitOperationError(err, t, t('更新失败，请稍后重试'))
+        if (typeof result === 'string') return setError(result)
+        onConflict(result)
       },
     })
   }
@@ -151,17 +140,13 @@ export function WorkspaceChangeSummaryBar({
 
   const handleSubmitConfirm = (finalMessage: string | undefined, stopActiveServices: boolean) => {
     setError(null)
-    mergeWorkspace.mutate({ id: workspaceId, commitMessage: finalMessage, stopActiveServices }, {
+    mergeWorkspace.mutate({ commitMessage: finalMessage, stopActiveServices }, {
       onSuccess: () => setIsSubmitDialogOpen(false),
       onError: (err: unknown) => {
-        if (isWorkspaceServiceMergeError(err)) {
-          setError(t('后台服务仍在运行，请确认停止服务后再提交。'))
-          return
-        }
-        handleMutationError(err, t('提交失败，请稍后重试'), (details) => {
-          setIsSubmitDialogOpen(false)
-          onConflict(details)
-        }, setError)
+        const result = getGitOperationError(err, t, t('提交失败，请稍后重试'))
+        if (typeof result === 'string') return setError(result)
+        setIsSubmitDialogOpen(false)
+        onConflict(result)
       },
     })
   }
@@ -220,7 +205,7 @@ export function WorkspaceChangeSummaryBar({
                 variant="secondary"
                 size="sm"
                 onClick={handleUpdate}
-                disabled={!canUpdate || isActionLoading}
+                disabled={!canUpdate || isActionLoading || mergeWorkspace.isPending}
                 loading={rebaseWorkspace.isPending}
               >
                 {!rebaseWorkspace.isPending && <RefreshCw />}
@@ -239,12 +224,12 @@ export function WorkspaceChangeSummaryBar({
                 loading={mergeWorkspace.isPending}
               >
                 {!mergeWorkspace.isPending && <Upload />}
-                {mergeWorkspace.isPending ? t('正在提交...') : t('合并')}
+                {mergeWorkspace.isPending ? t('正在合并...') : t('合并')}
               </Button>
             </span>
           </div>
         </div>
-        {error && <Notice tone="danger" size="sm">{error}</Notice>}
+        {error && !isSubmitDialogOpen && <Notice tone="danger" size="sm">{error}</Notice>}
       </div>
 
       <SubmitChangesDialog

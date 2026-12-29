@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { GitBranch, GitMerge, AlertTriangle, CheckCircle, FileWarning } from 'lucide-react'
 import {
-  ConflictOp,
   type GitOperationStatus,
   type WorkspaceBackgroundServiceDto,
 } from '@agent-tower/shared'
@@ -10,10 +9,10 @@ import { Badge, Button, Field, Notice, Spinner, Textarea } from '@/design-system
 import { useRebaseWorkspace, useMergeWorkspace, useGitStatus } from '@/hooks/use-workspaces'
 import { useWorkspaceBackgroundServices } from '@/hooks/use-workspace-services'
 import { useI18n } from '@/lib/i18n'
-import { ApiError } from '@/lib/api-client'
 import {
+  type ConflictDetails,
+  getGitOperationError,
   isMergeBlockingWorkspaceService,
-  isWorkspaceServiceMergeError,
 } from '@/lib/workspace-merge'
 import { BranchFlow } from './BranchFlow'
 import { MergeActiveServicesNotice } from './MergeActiveServicesNotice'
@@ -33,67 +32,7 @@ interface GitOperationsDialogProps {
 
 type MergeStep = 'select' | 'confirm'
 
-export interface ConflictDetails {
-  resolutionContextToken?: string
-  conflictOp: ConflictOp
-  conflictedFiles: string[]
-  mergeAborted?: boolean
-  mergeStrategy?: 'squash' | 'no_ff'
-  sourceBranch?: string
-  targetBranch?: string
-  sourceWorktreePath?: string
-  targetWorktreePath?: string
-  sourceWorkspaceId?: string
-  targetWorkspaceId?: string
-}
-
-function getOptionalString(details: Record<string, unknown>, key: string): string | undefined {
-  const value = details[key]
-  return typeof value === 'string' && value.length > 0 ? value : undefined
-}
-
-export function getConflictDetails(error: unknown): ConflictDetails | undefined {
-  if (!(error instanceof ApiError) || error.status !== 409) return undefined
-
-  const details = error.details
-  if (details.code !== 'MERGE_CONFLICT') return undefined
-  if (details.conflictOp !== ConflictOp.REBASE && details.conflictOp !== ConflictOp.MERGE) return undefined
-  if (!Array.isArray(details.conflictedFiles)) return undefined
-  if (!details.conflictedFiles.every((file): file is string => typeof file === 'string')) return undefined
-
-  const mergeStrategy = details.mergeStrategy === 'squash' || details.mergeStrategy === 'no_ff'
-    ? details.mergeStrategy
-    : undefined
-
-  return {
-    conflictOp: details.conflictOp,
-    conflictedFiles: details.conflictedFiles,
-    mergeAborted: typeof details.mergeAborted === 'boolean' ? details.mergeAborted : undefined,
-    mergeStrategy,
-    sourceBranch: getOptionalString(details, 'sourceBranch'),
-    targetBranch: getOptionalString(details, 'targetBranch'),
-    sourceWorktreePath: getOptionalString(details, 'sourceWorktreePath'),
-    targetWorktreePath: getOptionalString(details, 'targetWorktreePath'),
-    sourceWorkspaceId: getOptionalString(details, 'sourceWorkspaceId'),
-    targetWorkspaceId: getOptionalString(details, 'targetWorkspaceId'),
-    resolutionContextToken: getOptionalString(details, 'resolutionContextToken'),
-  }
-}
-
-function handleMutationError(
-  err: unknown,
-  fallbackMessage: string,
-  onConflict: (details: ConflictDetails) => void,
-  setError: (message: string) => void,
-) {
-  const details = getConflictDetails(err)
-  if (details) {
-    onConflict(details)
-    return
-  }
-
-  setError(err instanceof Error ? err.message : fallbackMessage)
-}
+export type { ConflictDetails } from '@/lib/workspace-merge'
 
 /** 操作选项：整张卡片可点，图标放在浅灰方块里（颜色只留给状态） */
 const OPTION_BUTTON = 'w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-border enabled:hover:bg-accent transition-colors text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40 disabled:cursor-not-allowed'
@@ -163,7 +102,11 @@ function BranchStatusInfo({ gitStatus, branchName, targetBranch }: {
   )
 }
 
-export function GitOperationsDialog({
+export function GitOperationsDialog(props: GitOperationsDialogProps) {
+  return props.open ? <GitOperationsForm key={props.workspaceId} {...props} /> : null
+}
+
+function GitOperationsForm({
   open,
   onOpenChange,
   workspaceId,
@@ -176,11 +119,11 @@ export function GitOperationsDialog({
   const { t } = useI18n()
   const { data: gitStatus, isLoading } = useGitStatus(workspaceId)
   const rebaseWorkspace = useRebaseWorkspace()
-  const mergeWorkspace = useMergeWorkspace()
+  const mergeWorkspace = useMergeWorkspace(workspaceId)
   const [error, setError] = useState<string | null>(null)
   const [mergeStep, setMergeStep] = useState<MergeStep>('select')
-  const [editableMessage, setEditableMessage] = useState('')
-  const [hasEditedMessage, setHasEditedMessage] = useState(false)
+  const [messageDraft, setMessageDraft] = useState<string | null>(null)
+  const editableMessage = messageDraft ?? commitMessage ?? ''
   const servicesQuery = useWorkspaceBackgroundServices(
     workspaceId,
     open && mergeStep === 'confirm',
@@ -191,36 +134,19 @@ export function GitOperationsDialog({
   const isOperationInProgress = gitStatus ? gitStatus.operation !== 'idle' : false
   const isDirty = gitStatus?.hasUncommittedChanges ?? false
 
-  // 打开弹窗时重置状态，并补拉一次 workspace 数据兜底。
   useEffect(() => {
-    if (open) {
-      setMergeStep('select')
-      setError(null)
-      setHasEditedMessage(false)
-      void onRefreshCommitMessage?.()
-    }
-  }, [open, onRefreshCommitMessage])
-
-  // 仅在用户尚未手动编辑时，同步后端最新生成的 commit message。
-  useEffect(() => {
-    if (!open || hasEditedMessage) return
-    setEditableMessage(commitMessage ?? '')
-  }, [open, commitMessage, hasEditedMessage])
-
-  const handleEditableMessageChange = (value: React.SetStateAction<string>) => {
-    setHasEditedMessage(true)
-    setEditableMessage((prev) => (typeof value === 'function' ? value(prev) : value))
-  }
+    void onRefreshCommitMessage?.()
+  }, [onRefreshCommitMessage])
 
   const handleRebase = () => {
     setError(null)
     rebaseWorkspace.mutate(workspaceId, {
       onSuccess: () => onOpenChange(false),
       onError: (err: unknown) => {
-        handleMutationError(err, t('变基失败'), (details) => {
-          onOpenChange(false)
-          onConflict(details)
-        }, setError)
+        const result = getGitOperationError(err, t, t('变基失败'))
+        if (typeof result === 'string') return setError(result)
+        onOpenChange(false)
+        onConflict(result)
       },
     })
   }
@@ -234,20 +160,15 @@ export function GitOperationsDialog({
     setError(null)
     const finalMessage = editableMessage.trim() || undefined
     mergeWorkspace.mutate({
-      id: workspaceId,
       commitMessage: finalMessage,
       stopActiveServices: activeServices.length > 0,
     }, {
       onSuccess: () => onOpenChange(false),
       onError: (err: unknown) => {
-        if (isWorkspaceServiceMergeError(err)) {
-          setError(t('后台服务仍在运行，请确认停止服务后再提交。'))
-          return
-        }
-        handleMutationError(err, t('合并失败'), (details) => {
-          onOpenChange(false)
-          onConflict(details)
-        }, setError)
+        const result = getGitOperationError(err, t, t('合并失败'))
+        if (typeof result === 'string') return setError(result)
+        onOpenChange(false)
+        onConflict(result)
       },
     })
   }
@@ -257,7 +178,7 @@ export function GitOperationsDialog({
   return (
     <Modal
       isOpen={open}
-      onClose={() => onOpenChange(false)}
+      onClose={() => { if (!mergeWorkspace.isPending) onOpenChange(false) }}
       title={title}
     >
       {isLoading || !gitStatus ? (
@@ -268,7 +189,7 @@ export function GitOperationsDialog({
       ) : mergeStep === 'confirm' ? (
         <MergeConfirmView
           editableMessage={editableMessage}
-          setEditableMessage={handleEditableMessageChange}
+          setEditableMessage={setMessageDraft}
           error={error}
           isPending={mergeWorkspace.isPending}
           activeServices={activeServices}
@@ -329,7 +250,7 @@ function SelectOperationView({
         <button
           type="button"
           onClick={onRebase}
-          disabled={rebasePending || hasConflicts || isOperationInProgress || isDirty}
+          disabled={rebasePending || mergePending || hasConflicts || isOperationInProgress || isDirty}
           className={OPTION_BUTTON}
         >
           <div className={OPTION_ICON}>
@@ -354,7 +275,7 @@ function SelectOperationView({
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-sm font-medium text-foreground">
-              {mergePending ? t('合并中...') : t('合并 (Merge)')}
+              {mergePending ? t('正在合并...') : t('合并 (Merge)')}
             </div>
             <div className="text-xs text-muted-foreground">{t('合并到 {targetBranch}', { targetBranch })}</div>
           </div>
@@ -391,6 +312,7 @@ function MergeConfirmView({
       <Field label={t('提交消息')} description={!editableMessage.trim() ? t('留空将使用默认消息') : undefined}>
         <Textarea
           value={editableMessage}
+          disabled={isPending}
           onChange={(e) => setEditableMessage(e.target.value)}
           placeholder={t('输入提交消息...')}
           minRows={4}
@@ -415,11 +337,7 @@ function MergeConfirmView({
         </Button>
         <Button variant="primary" onClick={onConfirm} loading={isPending || isCheckingServices}>
           {isPending || isCheckingServices ? (
-            isCheckingServices
-              ? t('正在检查后台服务...')
-              : activeServices.length > 0
-                ? t('正在停止服务并提交...')
-                : t('合并中...')
+            isPending ? t('正在合并...') : t('正在检查后台服务...')
           ) : (
             <>
               <GitMerge />

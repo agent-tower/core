@@ -96,6 +96,8 @@ Setup 进度快照保存在当前服务进程内，运行态保留至脚本结�
 
 Merge readiness 和实际 merge 锁内都会检查源 workspace 的后台服务；源 workspace 存在 `STARTING`、`RUNNING`、`STOPPING` 服务，或任意状态仍保留 runtime identity 时，默认以 `409 WORKSPACE_HAS_ACTIVE_SERVICE` 阻止合并。用户明确确认后，merge 请求可携带 `stopActiveServices: true`，服务端会在 workspace lifecycle barrier 和 merge target lock 内先停止源 workspace 的服务，再重新检查并执行合并；停止后的服务不会自动恢复。目标 workspace 的后台服务可以继续运行，不会阻止合并，也不会被这次合并停止；目标活动写会话及 Git 状态检查仍然生效。
 
+`POST /api/workspaces/:id/merge` 在合并流程中为每条 Git 命令设置 300 秒上限。提交命令超时后，服务端只读核对目标分支、父提交和提交消息，压缩合并还会核对文件树。确认写入成功后继续收尾，不重复提交。无法确认操作完成时返回 HTTP 400 和 `code: "ETIMEDOUT"`，`mergeTimeout` 包含 `command` 和 `timeoutMs`。若提交已创建而后续步骤超时，`mergeTimeout.committedSha` 提供已知的提交编号。调用方应先核对 Git 状态，避免自动重试。
+
 ### Workspace 后台服务
 
 这些接口管理由 workspace 持有的长期进程。服务不会因启动它的 Agent session 完成、停止或 Socket 断开而退出；workspace 休眠、归档或删除时会停止。日志是有界内存 buffer，应用重启后不保留。`desiredState` 与 `runtimeState` 都是 `STOPPED` 且没有 runtime identity 的定义不会出现在列表中，也不计入每个 workspace 最多 20 个服务的配额；同名同配置启动时仍可复用该定义。

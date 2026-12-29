@@ -4,6 +4,14 @@ import { ConflictOp } from '@agent-tower/shared';
 import type { GitOperationStatus } from '@agent-tower/shared';
 import { notifyWorkspaceGitOperation } from './git-operation-events.js';
 import {
+  advanceTaskBranch,
+  commitMerge,
+  execMergeGit,
+  MergeTimeoutError,
+  readMergeHeads,
+  restoreMergeCheckout,
+} from './merge-git.js';
+import {
   execGit,
   type ExecGitOptions,
   isValidBranchName,
@@ -113,11 +121,11 @@ export class WorktreeManager {
   /**
    * Get branch divergence status (ahead/behind) relative to a base branch.
    */
-  async getBranchStatus(branchName: string, baseBranch: string): Promise<BranchStatus> {
-    await this.ensureBranchExists(branchName);
-    await this.ensureBranchExists(baseBranch);
+  async getBranchStatus(branchName: string, baseBranch: string, git = execGit): Promise<BranchStatus> {
+    await this.ensureBranchExists(branchName, git);
+    await this.ensureBranchExists(baseBranch, git);
 
-    const output = await execGit(this.repoPath, [
+    const output = await git(this.repoPath, [
       'rev-list',
       '--left-right',
       '--count',
@@ -134,8 +142,8 @@ export class WorktreeManager {
   /**
    * Get the working tree status of a worktree (changed + untracked file counts).
    */
-  async getWorktreeStatus(worktreePath: string): Promise<WorktreeStatus> {
-    const output = await execGit(worktreePath, ['status', '--porcelain'], { optionalLocks: false });
+  async getWorktreeStatus(worktreePath: string, git = execGit): Promise<WorktreeStatus> {
+    const output = await git(worktreePath, ['status', '--porcelain'], { optionalLocks: false });
     const lines = output.split('\n').filter((l) => l.length > 0);
 
     let changedFiles = 0;
@@ -155,19 +163,20 @@ export class WorktreeManager {
   /**
    * Check whether a worktree has no uncommitted changes.
    */
-  async isWorktreeClean(worktreePath: string): Promise<boolean> {
-    const status = await this.getWorktreeStatus(worktreePath);
+  async isWorktreeClean(worktreePath: string, git = execGit): Promise<boolean> {
+    const status = await this.getWorktreeStatus(worktreePath, git);
     return status.changedFiles === 0 && status.untrackedFiles === 0;
   }
 
   /**
    * Check whether a branch exists (local).
    */
-  async checkBranchExists(branchName: string): Promise<boolean> {
+  async checkBranchExists(branchName: string, git = execGit): Promise<boolean> {
     try {
-      await execGit(this.repoPath, ['rev-parse', '--verify', `refs/heads/${branchName}`]);
+      await git(this.repoPath, ['rev-parse', '--verify', `refs/heads/${branchName}`]);
       return true;
-    } catch {
+    } catch (error) {
+      if (error instanceof MergeTimeoutError) throw error;
       return false;
     }
   }
@@ -399,7 +408,7 @@ export class WorktreeManager {
    * 3. Checkout target branch in the main repo
    * 4. Execute `git merge --squash --no-commit <task_branch>`
    * 5. Commit the squash merge
-   * 6. Remove the worktree and delete the task branch
+   * 6. Advance the task branch and restore the original checkout if requested
    */
   async merge(
     worktreePath: string,
@@ -424,13 +433,13 @@ export class WorktreeManager {
 
     // Determine the current branch of the worktree
     let t = performance.now();
-    const currentBranchRaw = await execGit(worktreePath, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const currentBranchRaw = await execMergeGit(worktreePath, ['rev-parse', '--abbrev-ref', 'HEAD']);
     const taskBranch = currentBranchRaw.trim();
     step('rev-parse branch', t);
 
     // 1. Check worktree is clean
     t = performance.now();
-    const clean = await this.isWorktreeClean(worktreePath);
+    const clean = await this.isWorktreeClean(worktreePath, execMergeGit);
     step('isWorktreeClean', t);
     if (!clean) {
       throw new WorktreeDirtyError(worktreePath);
@@ -438,7 +447,7 @@ export class WorktreeManager {
 
     // 2. Check branch divergence
     t = performance.now();
-    const status = await this.getBranchStatus(taskBranch, targetBranch);
+    const status = await this.getBranchStatus(taskBranch, targetBranch, execMergeGit);
     step('getBranchStatus', t);
     if (status.behind > 0) {
       throw new BranchesDivergedError(taskBranch, targetBranch, status.ahead, status.behind);
@@ -446,37 +455,38 @@ export class WorktreeManager {
 
     const targetPath = options?.targetWorktreePath ?? this.repoPath;
     const originalBranch = options?.restoreOriginalBranch && !options.targetWorktreePath
-      ? (await execGit(this.repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() : null;
+      ? (await execMergeGit(this.repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() : null;
     const originalHead = originalBranch === 'HEAD'
-      ? (await execGit(this.repoPath, ['rev-parse', 'HEAD'])).trim() : null;
-    if (originalBranch && !(await this.isWorktreeClean(this.repoPath))) throw new WorktreeDirtyError(this.repoPath);
+      ? (await execMergeGit(this.repoPath, ['rev-parse', 'HEAD'])).trim() : null;
+    if (originalBranch && !(await this.isWorktreeClean(this.repoPath, execMergeGit))) throw new WorktreeDirtyError(this.repoPath);
     if (options?.targetWorktreePath) {
-      const actualBranch = (await execGit(targetPath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+      const actualBranch = (await execMergeGit(targetPath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
       if (actualBranch !== targetBranch) throw new Error('Merge target workspace branch changed. Refresh before merging.');
-      if (!(await this.isWorktreeClean(targetPath))) throw new WorktreeDirtyError(targetPath);
+      if (!(await this.isWorktreeClean(targetPath, execMergeGit))) throw new WorktreeDirtyError(targetPath);
     }
 
     // 3. Use the existing target worktree when its branch is already checked out.
     t = performance.now();
-    if (!options?.targetWorktreePath) await execGit(this.repoPath, ['checkout', targetBranch]);
+    if (!options?.targetWorktreePath) await execMergeGit(this.repoPath, ['checkout', targetBranch]);
     step('checkout target', t);
 
     // 4. Squash merge (no commit yet)
     t = performance.now();
+    const before = await readMergeHeads(targetPath, taskBranch);
     try {
-      await execGit(targetPath, [
+      await execMergeGit(targetPath, [
         'merge',
         '--squash',
         '--no-commit',
         taskBranch,
       ]);
     } catch (err) {
-      if (err instanceof GitError) {
+      if (err instanceof GitError && !(err instanceof MergeTimeoutError)) {
         // Check for merge conflicts
-        const conflictedFiles = await this.getConflictedFilesIn(targetPath);
+        const conflictedFiles = await this.getConflictedFilesIn(targetPath, execMergeGit);
         if (conflictedFiles.length > 0) {
           // Abort the merge to leave the repo clean
-          const mergeAborted = await execGit(targetPath, ['merge', '--abort']).then(() => true).catch(() => {
+          const mergeAborted = await execMergeGit(targetPath, ['merge', '--abort']).then(() => true).catch(() => {
             // merge --abort may fail if no merge in progress, ignore
             return false;
           });
@@ -498,24 +508,17 @@ export class WorktreeManager {
     t = performance.now();
     const message =
       options?.commitMessage ?? `squash merge branch '${taskBranch}'`;
-    await execGit(targetPath, ['commit', '-m', message]);
+    const sha = await commitMerge(targetPath, targetBranch, before, message, 'squash');
     step('commit', t);
 
-    // 6. Get the merge commit SHA
-    t = performance.now();
-    const sha = (await execGit(targetPath, ['rev-parse', 'HEAD'])).trim();
-    step('rev-parse SHA', t);
-
-    // 7. Update task branch ref to point to the merge commit.
+    // 6. Update task branch ref to point to the merge commit.
     //    This allows future work to continue from the merged state without conflicts.
     //    参考: vibe-kanban crates/git/src/lib.rs:873-879
     t = performance.now();
-    await execGit(this.repoPath, ['update-ref', `refs/heads/${taskBranch}`, sha]);
+    await advanceTaskBranch(this.repoPath, before, sha);
     step('update-ref', t);
-    if (originalHead) {
-      await execGit(this.repoPath, ['checkout', '--detach', originalHead]);
-    } else if (originalBranch && originalBranch !== targetBranch) {
-      await execGit(this.repoPath, ['checkout', originalBranch]);
+    if (originalBranch && originalBranch !== targetBranch) {
+      await restoreMergeCheckout(this.repoPath, originalBranch, originalHead, sha);
     }
 
     // Worktree 目录不在此处删除，由 WorkspaceService.cleanup() 统一清理。
@@ -548,25 +551,27 @@ export class WorktreeManager {
     targetWorktreePath: string,
     options?: { commitMessage?: string }
   ): Promise<{ sha: string; sourceBranch: string; targetBranch: string }> {
-    const sourceBranch = (await execGit(sourceWorktreePath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
-    const targetBranch = (await execGit(targetWorktreePath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    const sourceBranch = (await execMergeGit(sourceWorktreePath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    const targetBranch = (await execMergeGit(targetWorktreePath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
 
-    if (!(await this.isWorktreeClean(sourceWorktreePath))) {
+    if (!(await this.isWorktreeClean(sourceWorktreePath, execMergeGit))) {
       throw new WorktreeDirtyError(sourceWorktreePath);
     }
 
-    if (!(await this.isWorktreeClean(targetWorktreePath))) {
+    if (!(await this.isWorktreeClean(targetWorktreePath, execMergeGit))) {
       throw new WorktreeDirtyError(targetWorktreePath);
     }
 
+    const before = await readMergeHeads(targetWorktreePath, sourceBranch);
+    let sha: string;
     try {
       const message = options?.commitMessage ?? `merge branch '${sourceBranch}' into '${targetBranch}'`;
-      await execGit(targetWorktreePath, ['merge', '--no-ff', sourceBranch, '-m', message]);
+      sha = await commitMerge(targetWorktreePath, targetBranch, before, message, 'no_ff');
     } catch (err) {
-      if (err instanceof GitError) {
-        const conflictedFiles = await this.getConflictedFilesIn(targetWorktreePath);
+      if (err instanceof GitError && !(err instanceof MergeTimeoutError)) {
+        const conflictedFiles = await this.getConflictedFilesIn(targetWorktreePath, execMergeGit);
         if (conflictedFiles.length > 0) {
-          const mergeAborted = await execGit(targetWorktreePath, ['merge', '--abort']).then(() => true).catch(() => {
+          const mergeAborted = await execMergeGit(targetWorktreePath, ['merge', '--abort']).then(() => true).catch(() => {
             // merge --abort may fail if no merge in progress, ignore
             return false;
           });
@@ -582,8 +587,6 @@ export class WorktreeManager {
       }
       throw err;
     }
-
-    const sha = (await execGit(targetWorktreePath, ['rev-parse', 'HEAD'])).trim();
 
     return { sha, sourceBranch, targetBranch };
   }
@@ -673,7 +676,7 @@ export class WorktreeManager {
 
     let conflictedFiles: string[] = [];
     if (operation !== 'idle') {
-      conflictedFiles = await this.getConflictedFilesIn(worktreePath, conflictRead);
+      conflictedFiles = await this.getConflictedFilesIn(worktreePath, execGit, conflictRead);
     }
 
     if (conflictRead) return { operation, conflictedFiles, conflictOp, ahead: 0, behind: 0, hasUncommittedChanges: false, uncommittedCount: 0, untrackedCount: 0 };
@@ -756,8 +759,8 @@ export class WorktreeManager {
   /**
    * Assert that a branch exists; throw BranchNotFoundError if not.
    */
-  private async ensureBranchExists(branchName: string): Promise<void> {
-    const exists = await this.checkBranchExists(branchName);
+  private async ensureBranchExists(branchName: string, git = execGit): Promise<void> {
+    const exists = await this.checkBranchExists(branchName, git);
     if (!exists) {
       throw new BranchNotFoundError(branchName);
     }
@@ -907,15 +910,15 @@ export class WorktreeManager {
   /**
    * Get the list of conflicted files in a specific worktree path.
    */
-  private async getConflictedFilesIn(worktreePath: string, options?: () => ExecGitOptions): Promise<string[]> {
+  private async getConflictedFilesIn(worktreePath: string, git = execGit, options?: () => ExecGitOptions): Promise<string[]> {
     try {
-      const output = await execGit(worktreePath, ['diff', '--name-only', '--diff-filter=U'], options?.());
+      const output = await git(worktreePath, ['diff', '--name-only', '--diff-filter=U'], options?.());
       return output
         .split('\n')
         .map((f) => f.trim())
         .filter((f) => f.length > 0);
     } catch (error) {
-      if (options) throw error;
+      if (options || error instanceof MergeTimeoutError) throw error;
       return [];
     }
   }

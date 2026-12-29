@@ -54,6 +54,7 @@ export const queryKeys = {
     detail: (id: string) => ['workspaces', 'detail', id] as const,
     diff: (id: string) => ['workspaces', 'diff', id] as const,
     gitStatus: (id: string) => ['workspaces', 'gitStatus', id] as const,
+    merge: (id: string) => ['workspaces', 'merge', id] as const,
   },
 
   workspaceServices: {

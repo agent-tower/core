@@ -188,6 +188,55 @@ describe('workspace routes', () => {
     } finally { merge.mockRestore(); rebase.mockRestore(); await app.close() }
   });
 
+  it.each(['before', 'after', 'different tree'] as const)('reconciles a commit timeout (%s) without replaying the merge', async (when) => {
+    const { project, task, workspace, git, worktreeGit, mainHead } = await createBranchSettingsFixture();
+    const sourceHead = worktreeGit('rev-parse', 'HEAD');
+    const app = await buildTestApp();
+    const { defaultTeamLockService } = await import('../../services/team-lock.service.js');
+    const commands = await import('../../utils/owned-child-process.js');
+    const run = commands.runOwnedCommand;
+    const spy = vi.spyOn(commands, 'runOwnedCommand').mockImplementation(async (command, args, options) => {
+      if (command !== 'git' || args[0] !== 'commit') return run(command, args, options);
+      if (when === 'different tree') {
+        fs.writeFileSync(path.join(project.repoPath, 'extra.txt'), 'concurrent change');
+        git('add', 'extra.txt');
+      }
+      if (when !== 'before') await run(command, args, options);
+      throw Object.assign(new Error('git timed out'), { code: 'ETIMEDOUT', stderr: '' });
+    });
+    try {
+      const response = await app.inject({
+        method: 'POST', url: `/api/workspaces/${workspace.id}/merge`, payload: { commitMessage: 'private message\n\nDetails' },
+      });
+      expect(spy.mock.calls.filter(([, args]) => args[0] === 'commit')).toHaveLength(1);
+      expect(defaultTeamLockService.listLocks().map(lock => lock.key)).not.toContain(`project:${project.id}:main-worktree:merge`);
+      if (when === 'after') {
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json().sha).toBe(git('rev-parse', 'main'));
+        expect(worktreeGit('rev-parse', 'HEAD')).toBe(response.json().sha);
+        expect(git('rev-parse', 'main^')).toBe(mainHead);
+      } else {
+        expect(response.statusCode, response.body).toBe(400);
+        expect(response.json()).toMatchObject({ code: 'ETIMEDOUT', mergeTimeout: { command: 'commit', timeoutMs: 300_000 } });
+        expect(response.body).not.toContain('private message');
+        expect(worktreeGit('rev-parse', 'HEAD')).toBe(sourceHead);
+        if (when === 'before') {
+          expect(git('rev-parse', 'main')).toBe(mainHead);
+          expect(git('diff', '--cached', '--name-only')).toBe('feature.txt');
+        } else {
+          expect(git('show', 'main:extra.txt')).toBe('concurrent change');
+        }
+      }
+      expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).status)
+        .toBe(when === 'after' ? 'MERGED' : 'ACTIVE');
+      expect((await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).status)
+        .toBe(when === 'after' ? 'DONE' : 'IN_REVIEW');
+    } finally {
+      spy.mockRestore();
+      await app.close();
+    }
+  }, 20_000);
+
   it('seals real rebase conflict details and live Git status into scoped system instructions', async () => {
     const { project, workspace, git, worktreeGit } = await createBranchSettingsFixture();
     fs.appendFileSync(path.join(project.repoPath, '.git/info/exclude'), '\ntask-worktree/\n');

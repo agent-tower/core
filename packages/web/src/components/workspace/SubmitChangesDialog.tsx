@@ -111,11 +111,7 @@ function SubmitChangesForm({
             loading={isPending || isCheckingServices}
           >
             {isPending || isCheckingServices ? (
-              isCheckingServices
-                ? t('正在检查后台服务...')
-                : activeServices.length > 0
-                  ? t('正在停止服务并提交...')
-                  : t('正在提交...')
+              isPending ? t('正在合并...') : t('正在检查后台服务...')
             ) : (
               <>
                 <Upload />
@@ -154,7 +150,7 @@ function SubmitChangesForm({
           </div>
         )}
 
-        {!canMerge && <p className="text-xs text-muted-foreground">{t('Review the changes and sync the base branch before submitting.')}</p>}
+        {!isPending && !canMerge && <p className="text-xs text-muted-foreground">{t('Review the changes and sync the base branch before submitting.')}</p>}
 
         <Field
           label={t('提交消息')}
@@ -167,6 +163,7 @@ function SubmitChangesForm({
         >
           <Textarea
             value={editableMessage}
+            disabled={isBusy}
             onChange={(e) => setMessageDraft(e.target.value)}
             placeholder={t('请描述本次修改的内容')}
             minRows={4}

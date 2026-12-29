@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Workspace, GitOperationStatus, WorkspaceKind, ProjectWorkspaceBranches, UpdateWorkspaceBaseBranchInput } from '@agent-tower/shared'
 import { apiClient } from '../lib/api-client'
 import { getWorkspaceGitSubscriptions, gitRestRefetchOptions } from '../lib/socket/workspace-git-subscriptions'
@@ -75,29 +75,36 @@ export function useCreateWorkspace(taskId: string) {
 }
 
 /** 合并 workspace */
-export function useMergeWorkspace() {
+export function useMergeWorkspace(workspaceId: string) {
   const queryClient = useQueryClient()
+  const mutationKey = queryKeys.workspaces.merge(workspaceId)
+  const isPending = useIsMutating({ mutationKey }) > 0
 
-  return useMutation({
-    mutationFn: ({ id, commitMessage, stopActiveServices }: {
-      id: string
+  const mutation = useMutation({
+    mutationKey,
+    retry: false,
+    mutationFn: ({ commitMessage, stopActiveServices }: {
       commitMessage?: string
       stopActiveServices?: boolean
-    }) => apiClient.post<{ success: boolean; sha: string }>(`/workspaces/${id}/merge`, {
+    }) => apiClient.post<{ success: boolean; sha: string }>(`/workspaces/${workspaceId}/merge`, {
       commitMessage,
       stopActiveServices,
     }),
-    onSuccess: () => {
+    onSettled: () => {
+      // A timed-out hook or a dropped response can still leave a commit on the target.
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.git.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaceServices.all })
     },
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.git.all })
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaceServices.all })
-    },
   })
+
+  // The summary and review panels may both be mounted. Check synchronously as
+  // well as rendering the shared pending state to cover clicks before a render.
+  const mutate: typeof mutation.mutate = (...args) => {
+    if (!queryClient.isMutating({ mutationKey })) mutation.mutate(...args)
+  }
+  return { mutate, isPending }
 }
 
 /** 归档 workspace */

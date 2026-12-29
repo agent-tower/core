@@ -4,6 +4,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceBackgroundServiceDto } from '@agent-tower/shared'
 import { SubmitChangesDialog } from '../SubmitChangesDialog'
+import { GitOperationsDialog } from '../GitOperationsDialog'
+import { GitStatusBar } from '../GitStatusBar'
+import { WorkspaceChangeSummaryBar } from '../WorkspaceChangeSummaryBar'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError, apiClient } from '@/lib/api-client'
 
@@ -11,9 +14,8 @@ import { ApiError, apiClient } from '@/lib/api-client'
 
 vi.mock('@/lib/i18n', () => ({
   useI18n: () => ({
-    t: (source: string, values?: Record<string, unknown>) => (
-      values?.count === undefined ? source : source.replace('{count}', String(values.count))
-    ),
+    t: (source: string, values?: Record<string, unknown>) =>
+      source.replace(/\{(\w+)\}/g, (_, key) => String(values?.[key] ?? '')),
   }),
 }))
 
@@ -46,6 +48,11 @@ describe('SubmitChangesDialog', () => {
     mainBranch: 'main', branches: ['main', 'develop', 'feature/task'],
     workspaces: [{ id: 'workspace-1', taskId: 'task-1', taskTitle: 'Task', branchName: 'feature/task', baseBranch: 'main' }],
   }
+  const gitStatus = {
+    operation: 'idle' as const, conflictOp: null, conflictedFiles: [], ahead: 1, behind: 0,
+    hasUncommittedChanges: false, untrackedCount: 0, uncommittedCount: 0,
+  }
+  const flushNotifications = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
   beforeEach(() => {
     container = document.createElement('div')
@@ -151,6 +158,86 @@ describe('SubmitChangesDialog', () => {
   function button(label: string) {
     return Array.from(document.body.querySelectorAll('button')).find((item) => item.textContent === label)!
   }
+
+  it('shares pending state across both merge controls and reports a timeout without repeating the request', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url) => {
+      if (url.endsWith('/git-status')) return gitStatus
+      if (url.endsWith('/services')) return { services: [] }
+      return branchOptions
+    })
+    let rejectMerge!: (reason: unknown) => void
+    const post = vi.spyOn(apiClient, 'post').mockImplementation(() => new Promise((_, reject) => { rejectMerge = reject }))
+    const props = {
+      projectId: 'project-1', workspaceId: 'workspace-1', branchName: 'feature/task', targetBranch: 'main',
+      onConflict: vi.fn(), commitMessage: 'fix: merge safely',
+    }
+    await act(async () => {
+      root.render(<>
+        <WorkspaceChangeSummaryBar {...props} gitStatus={gitStatus} canRunGitOperations onOpenChanges={vi.fn()}
+          changes={{ committed: [{ path: 'file', status: 'M', additions: 1 }], uncommitted: [] }} />
+        <GitStatusBar {...props} onResolveConflicts={vi.fn()} />
+        <GitStatusBar {...props} workspaceId="workspace-2" onResolveConflicts={vi.fn()} />
+      </>)
+    })
+    await act(async () => button('合并').click())
+    await vi.waitFor(async () => {
+      await act(flushNotifications)
+      expect(button('确认提交')?.disabled).toBe(false)
+    })
+    const submit = button('确认提交')
+    await act(async () => {
+      submit.click()
+      submit.click()
+      await flushNotifications()
+    })
+    expect(post).toHaveBeenCalledExactlyOnceWith('/workspaces/workspace-1/merge', { commitMessage: props.commitMessage, stopActiveServices: false })
+    const pending = Array.from(document.body.querySelectorAll('button')).filter(item => item.textContent === '正在合并...')
+    expect(pending).toHaveLength(3)
+    expect(pending.every(item => item.disabled)).toBe(true)
+    expect(button('提交变更').disabled).toBe(false)
+    expect(button('取消').disabled).toBe(true)
+    expect(document.body.querySelector('textarea')?.disabled).toBe(true)
+    await act(async () => {
+      rejectMerge(new ApiError(400, 'timed out', { code: 'ETIMEDOUT', mergeTimeout: { command: 'commit', timeoutMs: 300_000 } }))
+      await flushNotifications()
+    })
+    await act(flushNotifications)
+    expect(document.body.textContent?.match(/git commit 在 300 秒后超时/g)).toHaveLength(1)
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('git commit 在 300 秒后超时')
+    expect(document.body.textContent).toContain('暂存区')
+    expect(button('取消').disabled).toBe(false)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(props.onConflict).not.toHaveBeenCalled()
+  })
+
+  it('keeps the edited message through refreshes in the Git dialog and starts fresh on reopen', async () => {
+    vi.mocked(apiClient.get).mockImplementation(async url => url.endsWith('/services') ? { services: [] } : gitStatus)
+    const render = async (open: boolean, commitMessage: string) => {
+      await act(async () => {
+        root.render(<GitOperationsDialog open={open} onOpenChange={vi.fn()} workspaceId="workspace-1"
+          branchName="feature/task" targetBranch="main" commitMessage={commitMessage}
+          onRefreshCommitMessage={vi.fn()} onConflict={vi.fn()} />)
+      })
+      await act(flushNotifications)
+    }
+    const openConfirm = async () => {
+      const merge = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('合并 (Merge)'))!
+      await act(async () => merge.click())
+    }
+    await render(true, 'first')
+    await openConfirm()
+    const textarea = document.querySelector('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'edited')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await render(true, 'refreshed')
+    expect(document.querySelector('textarea')?.value).toBe('edited')
+    await render(false, 'refreshed')
+    await render(true, 'new message')
+    await openConfirm()
+    expect(document.querySelector('textarea')?.value).toBe('new message')
+  })
 
   it('saves only this workspace and returns to review without merging a changed target', async () => {
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ id: 'workspace-1', baseBranch: 'develop' })
